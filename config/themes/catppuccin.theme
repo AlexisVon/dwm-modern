@@ -1,0 +1,23 @@
+# dwm-modern 0-Alpha Catppuccin Mocha Theme
+
+color.bg.canvas        = #11111B
+color.bg.bar           = #181825
+color.bg.surface       = #1E1E2E
+color.bg.elevated      = #313244
+color.bg.hover         = #45475A
+
+color.fg.primary       = #CDD6F4
+color.fg.secondary     = #BAC2DE
+color.fg.muted         = #7F849C
+
+color.accent           = #CBA6F7
+color.accent.soft      = #332B47
+color.brand            = #89B4FA
+color.success          = #A6E3A1
+color.warning          = #F9E2AF
+color.urgent           = #F38BA8
+
+color.border.subtle    = #313244
+color.border.strong    = #45475A
+color.border.focus     = #CBA6F7
+color.border.unfocused = #262637

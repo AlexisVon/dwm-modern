@@ -1,0 +1,23 @@
+# dwm-modern 0-Alpha Nord Theme
+
+color.bg.canvas        = #242933
+color.bg.bar           = #2E3440
+color.bg.surface       = #3B4252
+color.bg.elevated      = #434C5E
+color.bg.hover         = #4C566A
+
+color.fg.primary       = #ECEFF4
+color.fg.secondary     = #D8DEE9
+color.fg.muted         = #818E9F
+
+color.accent           = #88C0D0
+color.accent.soft      = #354754
+color.brand            = #81A1C1
+color.success          = #A3BE8C
+color.warning          = #EBCB8B
+color.urgent           = #BF616A
+
+color.border.subtle    = #434C5E
+color.border.strong    = #4C566A
+color.border.focus     = #88C0D0
+color.border.unfocused = #3B4252

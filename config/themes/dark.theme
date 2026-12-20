@@ -1,0 +1,23 @@
+# dwm-modern 0-Alpha Dark Theme (Default)
+
+color.bg.canvas        = #0E1116
+color.bg.bar           = #141820
+color.bg.surface       = #1A1F29
+color.bg.elevated      = #212734
+color.bg.hover         = #2A3242
+
+color.fg.primary       = #E6EDF3
+color.fg.secondary     = #9BA7B4
+color.fg.muted         = #636E7B
+
+color.accent           = #4F8FF7
+color.accent.soft      = #1C2E4A
+color.brand            = #70E1F5
+color.success          = #3FB950
+color.warning          = #D29922
+color.urgent           = #F85149
+
+color.border.subtle    = #28303D
+color.border.strong    = #374151
+color.border.focus     = #4F8FF7
+color.border.unfocused = #1E242E

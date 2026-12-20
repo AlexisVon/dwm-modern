@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="-100 -100 200 200">
+  <!-- ASuckless Top-Bar Minimal Mark -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="miter" stroke-miterlimit="10">
+    <path d="M -50.0000,0 L 0,-86.6025 L 50.0000,0 L 0,86.6025 Z" stroke="#E2F1FF" stroke-width="9.5" />
+    <path d="M -19.0983,-53.5233 L 19.0983,-53.5233" stroke="#E2F1FF" stroke-width="8.5" />
+    <path d="M -18,-10 L -18,24 L -2,24" stroke="#70E1F5" stroke-width="9.0" />
+    <path d="M 5,-10 L 18,-10 L 18,4" stroke="#70E1F5" stroke-width="9.0" />
+  </g>
+</svg>

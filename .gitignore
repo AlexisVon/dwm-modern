@@ -1,0 +1,20 @@
+# Build artifacts
+build/
+*.o
+*.d
+*.a
+*.tar.gz
+*.orig
+*.rej
+
+# Generated local configs
+src/dwm/config.h
+src/st/config.h
+
+# Editor / OS
+.DS_Store
+*.swp
+*~
+
+# Local planning docs
+doc/local/

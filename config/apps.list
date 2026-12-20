@@ -1,0 +1,8 @@
+# dwm-modern Menu Whitelist Template ([label]command)
+[Terminal]dwm-st
+[Settings]dwm-settings
+[Screenshot]dwm-clip shot
+[Pin Clipboard]dwm-clip pin
+[Lock Screen]dwm-lock
+[Browser]firefox
+[Files]thunar

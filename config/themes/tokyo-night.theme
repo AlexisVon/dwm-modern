@@ -1,0 +1,23 @@
+# dwm-modern 0-Alpha Tokyo Night Theme
+
+color.bg.canvas        = #16161E
+color.bg.bar           = #1A1B26
+color.bg.surface       = #24283B
+color.bg.elevated      = #2F3549
+color.bg.hover         = #3B4261
+
+color.fg.primary       = #C0CAF5
+color.fg.secondary     = #A9B1D6
+color.fg.muted         = #565F89
+
+color.accent           = #7AA2F7
+color.accent.soft      = #263455
+color.brand            = #7DCFFF
+color.success          = #9ECE6A
+color.warning          = #E0AF68
+color.urgent           = #F7768E
+
+color.border.subtle    = #2F3549
+color.border.strong    = #414868
+color.border.focus     = #7AA2F7
+color.border.unfocused = #24283B

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=dwm-modern
+Comment=Modern 0-Alpha X11 tiling desktop suite
+Exec=dwm-modern
+Type=Application
+DesktopNames=dwm-modern

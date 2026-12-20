@@ -1,0 +1,2031 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ASuckless — 0-Alpha 极简现代 UI 原型 (1920×1080 全景 + 5 组交互切片)</title>
+<style>
+  /* =====================================================================
+   * 严格 0-Alpha 规范声明：
+   * 全文件禁止 rgba() / hsla() / opacity / backdrop-filter / 模糊投影。
+   * 全部深度感仅来自实色阶梯 (#RRGGBB) 与 1px 实色描边。
+   * 字体仅使用开源字体族：Inter / Noto Sans CJK SC / JetBrains Mono。
+   * ===================================================================== */
+  :root[data-theme="dark"] {
+    --bg-viewport: #090B0E;
+    --bg-canvas: #0E1116;
+    --bg-wallpaper-a: #11151D;
+    --bg-wallpaper-b: #161B26;
+    --bg-bar: #141820;
+    --bg-surface: #1A1F29;
+    --bg-elevated: #212734;
+    --bg-hover: #2A3242;
+    --bg-term: #12151C;
+    --bg-shot-dim: #080A0D;
+    --bg-shot-dim-win: #0B0E13;
+
+    --fg-primary: #E6EDF3;
+    --fg-secondary: #9BA7B4;
+    --fg-muted: #636E7B;
+    --fg-on-accent: #FFFFFF;
+
+    --accent: #4F8FF7;
+    --accent-soft: #1C2E4A;
+    --brand-cyan: #70E1F5;
+    --success: #3FB950;
+    --success-soft: #162B1E;
+    --warning: #D29922;
+    --warning-soft: #2E2311;
+    --urgent: #F85149;
+    --urgent-soft: #36181A;
+
+    --border-subtle: #28303D;
+    --border-strong: #374151;
+    --border-unfocused: #1E242E;
+    --border-focus: #4F8FF7;
+  }
+
+  :root[data-theme="light"] {
+    --bg-viewport: #DCE1E8;
+    --bg-canvas: #EAECEF;
+    --bg-wallpaper-a: #E2E7EE;
+    --bg-wallpaper-b: #D7DEE8;
+    --bg-bar: #F6F8FA;
+    --bg-surface: #FFFFFF;
+    --bg-elevated: #F0F3F6;
+    --bg-hover: #E3E8EE;
+    --bg-term: #FAFBFC;
+    --bg-shot-dim: #5A626D;
+    --bg-shot-dim-win: #646D7A;
+
+    --fg-primary: #1B2028;
+    --fg-secondary: #57606A;
+    --fg-muted: #8C959F;
+    --fg-on-accent: #FFFFFF;
+
+    --accent: #2563EB;
+    --accent-soft: #DBEAFE;
+    --brand-cyan: #0891B2;
+    --success: #1A7F37;
+    --success-soft: #DAFBE1;
+    --warning: #9A6700;
+    --warning-soft: #FFF8C5;
+    --urgent: #CF222E;
+    --urgent-soft: #FFEBE9;
+
+    --border-subtle: #D0D7DE;
+    --border-strong: #AFB8C1;
+    --border-unfocused: #D8DEE4;
+    --border-focus: #2563EB;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg-viewport);
+    color: var(--fg-primary);
+    font-family: "Inter", "Noto Sans CJK SC", "Noto Sans", sans-serif;
+    line-height: 1.4;
+    padding: 24px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mono {
+    font-family: "JetBrains Mono", "Noto Sans CJK SC", monospace;
+  }
+
+  /* 顶部原型控制台 */
+  .proto-header {
+    max-width: 1440px;
+    margin: 0 auto 20px auto;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    padding: 14px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .proto-title h1 {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .proto-title p {
+    font-size: 12px;
+    color: var(--fg-secondary);
+    margin-top: 2px;
+  }
+
+  .proto-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .btn {
+    background: var(--bg-elevated);
+    color: var(--fg-secondary);
+    border: 1px solid var(--border-subtle);
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .btn:hover { background: var(--bg-hover); color: var(--fg-primary); }
+  .btn.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .btn-divider {
+    width: 1px;
+    height: 20px;
+    background: var(--border-subtle);
+    margin: 0 4px;
+  }
+
+  /* 1920x1080 响应式全景容器 */
+  .panorama-shell {
+    max-width: 1440px;
+    margin: 0 auto 40px auto;
+  }
+  .section-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .section-label h2 {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--fg-primary);
+    letter-spacing: 0.02em;
+  }
+  .section-label span {
+    font-size: 12px;
+    color: var(--fg-muted);
+  }
+
+  .panorama-viewport {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: var(--bg-canvas);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .screen-1920 {
+    width: 1920px;
+    height: 1080px;
+    transform-origin: top left;
+    position: relative;
+    background: var(--bg-canvas);
+    overflow: hidden;
+  }
+
+  .wallpaper-bg {
+    position: absolute;
+    inset: 0;
+    background: var(--bg-canvas);
+  }
+
+  /* ==================== 1. ASHELL BAR ==================== */
+  .ashell-bar {
+    height: 36px;
+    background: var(--bg-bar);
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 10px;
+    position: relative;
+    z-index: 20;
+    font-size: 13px;
+  }
+
+  .bar-left, .bar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .bar-center {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    margin: 0 12px;
+    min-width: 0;
+    gap: 6px;
+  }
+
+  .sys-logo-btn {
+    width: 26px;
+    height: 26px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .tag-strip {
+    display: flex;
+    align-items: center;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 6px;
+    padding: 2px;
+    gap: 2px;
+  }
+
+  .tag-pill {
+    min-width: 24px;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--fg-muted);
+    position: relative;
+  }
+  .tag-pill.occupied { color: var(--fg-secondary); }
+  .tag-pill.occupied::after {
+    content: "";
+    width: 4px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--fg-secondary);
+    position: absolute;
+    bottom: 2px;
+  }
+  .tag-pill.active {
+    background: var(--accent);
+    color: var(--fg-on-accent);
+  }
+  .tag-pill.active::after { display: none; }
+  .tag-pill.urgent {
+    background: var(--urgent-soft);
+    color: var(--urgent);
+    border: 1px solid var(--urgent);
+  }
+
+  .layout-badge {
+    height: 26px;
+    padding: 0 8px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    font-weight: 700;
+    font-size: 12px;
+    color: var(--accent);
+  }
+
+  .title-minimal {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 8px;
+    color: var(--fg-primary);
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .title-app-tag {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    color: var(--fg-secondary);
+  }
+
+  .win-tab-strip {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+  }
+  .win-tab {
+    flex: 1;
+    max-width: 220px;
+    height: 26px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 6px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--fg-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .win-tab.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--fg-primary);
+    font-weight: 600;
+  }
+  .win-tab-close {
+    font-size: 11px;
+    color: var(--fg-muted);
+    margin-left: 6px;
+  }
+
+  .mod-pill {
+    height: 26px;
+    padding: 0 8px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--fg-secondary);
+  }
+  .mod-pill.warn {
+    background: var(--warning-soft);
+    border-color: var(--warning);
+    color: var(--warning);
+    font-weight: 700;
+  }
+  .mod-pill.exec-mod {
+    background: var(--bg-elevated);
+    color: var(--fg-primary);
+  }
+  .mod-pill.ime-btn {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 700;
+    min-width: 34px;
+    justify-content: center;
+  }
+  .mod-pill.clock {
+    color: var(--fg-primary);
+    font-weight: 600;
+  }
+
+  .quick-group {
+    display: flex;
+    align-items: center;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 6px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .quick-btn {
+    width: 24px;
+    height: 22px;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--fg-secondary);
+  }
+  .quick-btn:hover { background: var(--bg-hover); color: var(--fg-primary); }
+
+  .tray-box {
+    height: 26px;
+    padding: 0 7px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  /* ==================== 主工作区 DWM 纯平铺 ==================== */
+  .dwm-workspace {
+    position: absolute;
+    top: 36px;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 10px;
+    display: grid;
+    grid-template-columns: 1.12fr 0.88fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 10px;
+    z-index: 5;
+  }
+
+  .dwm-client {
+    background: var(--bg-term);
+    border: 1px solid var(--border-unfocused);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+  .dwm-client.focused {
+    border: 2px solid var(--border-focus);
+  }
+  .dwm-client.master {
+    grid-row: 1 / span 2;
+  }
+
+  .st-term-body {
+    padding: 16px 18px;
+    font-size: 13.5px;
+    line-height: 1.62;
+    color: var(--fg-primary);
+    flex: 1;
+  }
+  .t-dim { color: var(--fg-muted); }
+  .t-sec { color: var(--fg-secondary); }
+  .t-acc { color: var(--accent); }
+  .t-ok { color: var(--success); }
+  .t-warn { color: var(--warning); }
+  .t-err { color: var(--urgent); }
+  .cursor-block {
+    display: inline-block;
+    width: 8px;
+    height: 16px;
+    background: var(--accent);
+    vertical-align: text-bottom;
+  }
+
+  .editor-split {
+    display: flex;
+    height: 100%;
+  }
+  .editor-gutter {
+    width: 44px;
+    background: var(--bg-bar);
+    border-right: 1px solid var(--border-subtle);
+    padding: 16px 8px;
+    text-align: right;
+    color: var(--fg-muted);
+    font-size: 13px;
+    line-height: 1.62;
+  }
+  .editor-statusline {
+    height: 24px;
+    background: var(--bg-bar);
+    border-top: 1px solid var(--border-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    font-size: 12px;
+    color: var(--fg-secondary);
+  }
+  .mode-badge {
+    background: var(--accent);
+    color: var(--fg-on-accent);
+    padding: 1px 8px;
+    font-weight: 700;
+    border-radius: 3px;
+    font-size: 11px;
+  }
+
+  /* ==================== 2. ASHELL MENU ==================== */
+  .ashell-menu {
+    width: 680px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    overflow: hidden;
+    position: relative;
+  }
+  .menu-search-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px;
+    background: var(--bg-elevated);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .menu-mode-tag {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 5px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    flex-shrink: 0;
+  }
+  .menu-input {
+    font-size: 15px;
+    color: var(--fg-primary);
+    font-weight: 500;
+    flex: 1;
+  }
+  .menu-list {
+    padding: 6px;
+  }
+  .menu-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 12px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    gap: 12px;
+  }
+  .menu-item.selected {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+  .menu-item-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .menu-item-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--fg-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .menu-item-sub {
+    font-size: 12px;
+    color: var(--fg-secondary);
+  }
+  .menu-badge {
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    color: var(--fg-secondary);
+    flex-shrink: 0;
+  }
+  .menu-badge.img {
+    background: var(--success-soft);
+    border-color: var(--success);
+    color: var(--success);
+    font-weight: 700;
+  }
+  .menu-badge.url {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .menu-footer {
+    background: var(--bg-bar);
+    border-top: 1px solid var(--border-subtle);
+    padding: 8px 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    font-size: 11.5px;
+    color: var(--fg-muted);
+  }
+  .kbd {
+    display: inline-block;
+    padding: 1px 5px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    color: var(--fg-primary);
+    font-size: 11px;
+    font-weight: 600;
+    margin-right: 4px;
+  }
+
+  /* ==================== 3. NOTIFY & IME ==================== */
+  .notify-stack {
+    width: 348px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .notify-card {
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    padding: 12px 14px;
+    display: flex;
+    gap: 10px;
+    position: relative;
+  }
+  .notify-stripe {
+    width: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+    flex-shrink: 0;
+  }
+  .notify-card.urgent .notify-stripe { background: var(--urgent); }
+  .notify-body { flex: 1; min-width: 0; }
+  .notify-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--fg-muted);
+    margin-bottom: 3px;
+  }
+  .notify-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--fg-primary);
+    margin-bottom: 3px;
+  }
+  .notify-text {
+    font-size: 12.5px;
+    color: var(--fg-secondary);
+  }
+  .notify-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 9px;
+  }
+  .notify-btn {
+    padding: 3px 10px;
+    border-radius: 5px;
+    font-size: 11.5px;
+    font-weight: 600;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    color: var(--fg-primary);
+  }
+  .notify-btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--fg-on-accent);
+  }
+
+  .ime-popup {
+    display: inline-flex;
+    flex-direction: column;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 9px;
+    overflow: hidden;
+    min-width: 320px;
+  }
+  .ime-preedit {
+    padding: 6px 11px;
+    background: var(--bg-bar);
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: 12.5px;
+    color: var(--fg-primary);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .ime-cands {
+    padding: 6px 8px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .ime-cand {
+    padding: 4px 8px;
+    border-radius: 5px;
+    font-size: 13px;
+    color: var(--fg-secondary);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .ime-cand.active {
+    background: var(--accent);
+    color: var(--fg-on-accent);
+    font-weight: 600;
+  }
+  .ime-idx { font-size: 11px; color: var(--fg-muted); }
+  .ime-cand.active .ime-idx { color: var(--fg-on-accent); }
+
+  /* ==================== 4. ASETTINGS & ALOCK ==================== */
+  .asettings-win {
+    width: 860px;
+    height: 540px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    display: flex;
+    overflow: hidden;
+  }
+  .settings-nav {
+    width: 215px;
+    background: var(--bg-bar);
+    border-right: 1px solid var(--border-subtle);
+    padding: 14px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .settings-brand {
+    padding: 4px 10px 12px 10px;
+    border-bottom: 1px solid var(--border-subtle);
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .settings-brand strong { font-size: 14px; }
+  .settings-nav-item {
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-size: 13px;
+    color: var(--fg-secondary);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid transparent;
+  }
+  .settings-nav-item.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .settings-content {
+    flex: 1;
+    padding: 20px 24px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .settings-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .sync-pill {
+    font-size: 11.5px;
+    padding: 3px 9px;
+    border-radius: 5px;
+    background: var(--success-soft);
+    border: 1px solid var(--success);
+    color: var(--success);
+    font-weight: 600;
+  }
+  .setting-group-box {
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+  }
+  .setting-row small {
+    display: block;
+    color: var(--fg-muted);
+    font-size: 11.5px;
+  }
+  .swatch-row { display: flex; gap: 6px; }
+  .swatch {
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    border: 1px solid var(--border-strong);
+  }
+  .switch-on {
+    width: 36px;
+    height: 20px;
+    border-radius: 10px;
+    background: var(--accent);
+    padding: 2px;
+    display: flex;
+    justify-content: flex-end;
+  }
+  .switch-knob {
+    width: 16px;
+    height: 16px;
+    border-radius: 8px;
+    background: var(--fg-on-accent);
+  }
+  .input-box {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 5px;
+    padding: 4px 10px;
+    font-size: 12px;
+    color: var(--fg-primary);
+  }
+
+  /* alock 全屏锁屏态 */
+  .alock-screen {
+    width: 100%;
+    height: 100%;
+    background: var(--bg-canvas);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  .alock-center {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    z-index: 2;
+  }
+  .alock-time {
+    font-size: 86px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: var(--fg-primary);
+    line-height: 1;
+  }
+  .alock-date {
+    font-size: 18px;
+    color: var(--fg-secondary);
+    margin-top: 10px;
+    margin-bottom: 36px;
+  }
+  .alock-ring-wrap {
+    width: 112px;
+    height: 112px;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .alock-dots {
+    display: flex;
+    gap: 6px;
+    position: absolute;
+  }
+  .alock-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: var(--fg-primary);
+  }
+  .alock-hint {
+    margin-top: 16px;
+    font-size: 13px;
+    color: var(--fg-muted);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    padding: 4px 14px;
+    border-radius: 6px;
+  }
+
+  /* ==================== 5. ACLIP SHOT & ACLIP PIN ==================== */
+  .shot-overlay {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    background: var(--bg-shot-dim);
+  }
+  .shot-selection {
+    position: absolute;
+    left: 310px;
+    top: 165px;
+    width: 1280px;
+    height: 720px;
+    border: 2px solid var(--accent);
+    background: var(--bg-canvas);
+    overflow: hidden;
+  }
+  .shot-handle {
+    width: 8px;
+    height: 8px;
+    background: var(--fg-on-accent);
+    border: 1px solid var(--accent);
+    position: absolute;
+  }
+  .shot-size-badge {
+    position: absolute;
+    left: 310px;
+    top: 134px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 5px;
+    padding: 3px 9px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--fg-primary);
+  }
+  .shot-toolbar {
+    position: absolute;
+    right: 330px;
+    top: 896px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 5px 8px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .shot-tool-btn {
+    padding: 5px 9px;
+    border-radius: 5px;
+    font-size: 12px;
+    color: var(--fg-secondary);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid transparent;
+  }
+  .shot-tool-btn.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .shot-tool-btn.confirm {
+    background: var(--accent);
+    color: var(--fg-on-accent);
+    font-weight: 700;
+  }
+  .shot-sep {
+    width: 1px;
+    height: 18px;
+    background: var(--border-subtle);
+    margin: 0 4px;
+  }
+  .shot-loupe {
+    position: absolute;
+    left: 1120px;
+    top: 560px;
+    width: 136px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .loupe-info {
+    padding: 6px 8px;
+    border-top: 1px solid var(--border-subtle);
+    font-size: 11px;
+    color: var(--fg-primary);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .aclip-pin {
+    background: var(--bg-surface);
+    border: 2px solid var(--accent);
+    overflow: hidden;
+    position: relative;
+  }
+  .pin-badge {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    background: var(--bg-bar);
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    padding: 2px 7px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+
+  /* ==================== 下半部：5 组高清切片栅格 ==================== */
+  .slices-container {
+    max-width: 1440px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+  }
+  .slice-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    padding: 20px;
+  }
+  .slice-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 16px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .slice-head h3 {
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .slice-head span {
+    font-size: 12px;
+    color: var(--fg-secondary);
+  }
+  .slice-grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  .slice-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+  }
+  .sub-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--fg-secondary);
+    margin-bottom: 8px;
+  }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+  <!-- 顶部控制条 -->
+  <div class="proto-header">
+    <div class="proto-title">
+      <h1>ASuckless 0-Alpha 极简现代桌面套件原型</h1>
+      <p>零合成器 · 实色四阶深度 · 1px 描边 · XShape 圆角 · 开源字体 (Inter / Noto Sans CJK / JetBrains Mono)</p>
+    </div>
+    <div class="proto-controls">
+      <button class="btn active" onclick="setScene('tiling', this)">1. 平铺工作态 (T + 通知 + IME + 贴图)</button>
+      <button class="btn" onclick="setScene('mf_menu', this)">2. M/F Tab 栏 + 瞬弹菜单</button>
+      <button class="btn" onclick="setScene('shot', this)">3. aclip shot 截屏冻结态</button>
+      <button class="btn" onclick="setScene('settings', this)">4. asettings 独立面板</button>
+      <button class="btn" onclick="setScene('lock', this)">5. alock 原生锁屏</button>
+      <div class="btn-divider"></div>
+      <button class="btn active" id="themeBtn" onclick="toggleTheme()">切换浅色 0-Alpha</button>
+    </div>
+  </div>
+
+  <!-- 1920x1080 桌面全景 -->
+  <div class="panorama-shell">
+    <div class="section-label">
+      <h2>桌面全景视图 (1920 × 1080 等比缩放预览)</h2>
+      <span id="sceneDesc">当前场景：dwm 纯平铺零标题栏 + ashell/bar (T模式) + notify + ime + aclip pin</span>
+    </div>
+
+    <div class="panorama-viewport" id="panoViewport">
+      <div class="screen-1920" id="screen1920">
+        <!-- 实色几何壁纸底纹 -->
+        <svg class="wallpaper-bg" viewBox="0 0 1920 1080" preserveAspectRatio="none">
+          <rect width="1920" height="1080" fill="var(--bg-canvas)"/>
+          <polygon points="0,1080 780,1080 1280,0 0,0" fill="var(--bg-wallpaper-a)"/>
+          <polygon points="1180,1080 1920,1080 1920,260 1560,260" fill="var(--bg-wallpaper-b)"/>
+        </svg>
+
+        <!-- 顶栏 ashell/bar -->
+        <header class="ashell-bar" id="panoBar">
+          <div class="bar-left">
+            <!-- ASuckless 定稿 3c1 菱形系统图标 -->
+            <div class="sys-logo-btn" title="ASuckless 系统菜单">
+              <svg width="16" height="16" viewBox="-100 -100 200 200" fill="none" stroke-linecap="round" stroke-linejoin="miter">
+                <path d="M -50,0 L 0,-86.6 L 50,0 L 0,86.6 Z" stroke="var(--fg-primary)" stroke-width="11"/>
+                <path d="M -19.1,-53.5 L 19.1,-53.5" stroke="var(--fg-primary)" stroke-width="9.5"/>
+                <path d="M -18,-10 L -18,24 L -2,24" stroke="var(--brand-cyan)" stroke-width="10"/>
+                <path d="M 5,-10 L 18,-10 L 18,4" stroke="var(--brand-cyan)" stroke-width="10"/>
+              </svg>
+            </div>
+            <!-- 桌面胶囊 -->
+            <div class="tag-strip mono">
+              <div class="tag-pill active">1</div>
+              <div class="tag-pill occupied">2</div>
+              <div class="tag-pill occupied">3</div>
+              <div class="tag-pill urgent">4</div>
+              <div class="tag-pill">5</div>
+            </div>
+            <div class="layout-badge mono" id="panoLayoutBadge">T</div>
+          </div>
+
+          <!-- 中部：T 模式极简标题 vs M/F 窗口 Tab -->
+          <div class="bar-center">
+            <div class="title-minimal" id="panoBarTitle">
+              <span class="title-app-tag mono">st</span>
+              <span>nvim src/ashell/bar.c — ASuckless</span>
+            </div>
+            <div class="win-tab-strip hidden" id="panoBarTabs">
+              <div class="win-tab active">
+                <span class="mono">st · nvim bar.c</span>
+                <span class="win-tab-close">×</span>
+              </div>
+              <div class="win-tab">
+                <span class="mono">st · make -j7</span>
+                <span class="win-tab-close">×</span>
+              </div>
+              <div class="win-tab">
+                <span>EWMH Spec — Stacking</span>
+                <span class="win-tab-close">×</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 右侧：状态模块流 + IME + 快捷动作 + 托盘 -->
+          <div class="bar-right">
+            <div class="mod-pill warn mono">CAPS</div>
+            <div class="mod-pill exec-mod mono">♪ 72%</div>
+            <div class="mod-pill mono">↓ 12.4M ↑ 1.8M</div>
+            <div class="mod-pill mono">/ 128G</div>
+            <div class="mod-pill mono">CPU 18% · 9.4G</div>
+            <div class="mod-pill ime-btn">中</div>
+            <div class="quick-group">
+              <div class="quick-btn" title="剪贴板">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                  <rect x="3" y="3.5" width="10" height="11" rx="2" stroke="currentColor" stroke-width="1.4"/>
+                  <rect x="5.5" y="1.5" width="5" height="3" rx="1" fill="var(--bg-bar)" stroke="currentColor" stroke-width="1.4"/>
+                </svg>
+              </div>
+              <div class="quick-btn" title="截屏">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                  <path d="M2 5V2.8C2 2.36 2.36 2 2.8 2H5M11 2H13.2C13.64 2 14 2.36 14 2.8V5M14 11V13.2C14 13.64 13.64 14 13.2 14H11M5 14H2.8C2.36 14 2 13.64 2 13.2V11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                  <circle cx="8" cy="8" r="2" stroke="var(--accent)" stroke-width="1.4"/>
+                </svg>
+              </div>
+              <div class="quick-btn" title="锁屏">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                  <rect x="3" y="7" width="10" height="7" rx="1.8" stroke="currentColor" stroke-width="1.4"/>
+                  <path d="M5.5 7V5C5.5 3.62 6.62 2.5 8 2.5C9.38 2.5 10.5 3.62 10.5 5V7" stroke="currentColor" stroke-width="1.4"/>
+                </svg>
+              </div>
+            </div>
+            <div class="tray-box">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+                <path d="M2 6C5.5 3 10.5 3 14 6M4.5 9C6.8 7.2 9.2 7.2 11.5 9" stroke="var(--success)" stroke-width="1.6" stroke-linecap="round"/>
+                <circle cx="8" cy="12" r="1.4" fill="var(--success)"/>
+              </svg>
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+                <path d="M3 6H6L10 3V13L6 10H3V6Z" stroke="var(--fg-secondary)" stroke-width="1.4" stroke-linejoin="round"/>
+                <path d="M12.5 5.5C13.5 6.8 13.5 9.2 12.5 10.5" stroke="var(--accent)" stroke-width="1.4" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <div class="mod-pill clock mono">12-15 16:38</div>
+          </div>
+        </header>
+
+        <!-- 主工作区：纯平铺无标题栏 -->
+        <main class="dwm-workspace" id="panoWorkspace">
+          <!-- 左主窗 (Focused 2px Accent Border) -->
+          <section class="dwm-client master focused">
+            <div class="editor-split mono">
+              <div class="editor-gutter">
+                21<br>22<br>23<br>24<br>25<br>26<br>27<br>28<br>29<br>30<br>31<br>32<br>33<br>34<br>35
+              </div>
+              <div class="st-term-body">
+                <div><span class="t-dim">/* src/ashell/bar.c — 0-Alpha Cairo/XShape 渲染管线 */</span></div>
+                <div><span class="t-acc">static void</span> bar_render_frame(AsBar *bar, <span class="t-acc">const</span> AsState *st) {</div>
+                <div>&nbsp;&nbsp;<span class="t-acc">if</span> (!bar-&gt;dirty) <span class="t-acc">return</span>;</div>
+                <div>&nbsp;&nbsp;cairo_set_source_rgb(bar-&gt;cr, th.bg_bar.r, th.bg_bar.g, th.bg_bar.b);</div>
+                <div>&nbsp;&nbsp;cairo_paint(bar-&gt;cr); <span class="t-dim">/* 严格 0-Alpha 实色填充 */</span></div>
+                <div>&nbsp;&nbsp;<span class="t-acc">int</span> x = bar_draw_tags(bar, st, 10);</div>
+                <div>&nbsp;&nbsp;<span class="t-acc">if</span> (st-&gt;cur_mode == MODE_TILE &amp;&amp; bar-&gt;tab_policy == TAB_AUTO_MF) {</div>
+                <div>&nbsp;&nbsp;&nbsp;&nbsp;bar_draw_focus_title(bar, st-&gt;focused_client, x);</div>
+                <div>&nbsp;&nbsp;} <span class="t-acc">else</span> {</div>
+                <div>&nbsp;&nbsp;&nbsp;&nbsp;bar_draw_window_tabs(bar, st-&gt;clients, x);</div>
+                <div>&nbsp;&nbsp;}</div>
+                <div>&nbsp;&nbsp;bar_draw_modules_right(bar, st);</div>
+                <div>&nbsp;&nbsp;<span class="t-sec">// 测试中文输入与候选框锚定位置：</span></div>
+                <div>&nbsp;&nbsp;<span class="t-warn">"正在验证零合成器实色界面渲染"</span><span class="cursor-block"></span></div>
+                <div>}</div>
+              </div>
+            </div>
+            <div class="editor-statusline mono">
+              <div><span class="mode-badge">INSERT</span>&nbsp;&nbsp;src/ashell/bar.c [+]</div>
+              <div>UTF-8 · C11 · Ln 34, Col 39</div>
+            </div>
+          </section>
+
+          <!-- 右上平铺窗 -->
+          <section class="dwm-client">
+            <div class="st-term-body mono">
+              <div><span class="t-ok">➜</span> <span class="t-acc">~/Code/ASuckless</span> make -j7</div>
+              <div><span class="t-dim">[CC]</span> src/common/ipc_proto.c</div>
+              <div><span class="t-dim">[CC]</span> src/ui/asui_cairo.c</div>
+              <div><span class="t-dim">[AR]</span> build/libascommon.a</div>
+              <div><span class="t-dim">[AR]</span> build/libasui.a</div>
+              <div><span class="t-dim">[LD]</span> build/bin/adwm</div>
+              <div><span class="t-dim">[LD]</span> build/bin/acore</div>
+              <div><span class="t-dim">[LD]</span> build/bin/ashell</div>
+              <div><span class="t-dim">[LD]</span> build/bin/aclip</div>
+              <div><span class="t-ok">✓ Build complete in 1.42s (0 warnings, -std=c11)</span></div>
+            </div>
+          </section>
+
+          <!-- 右下平铺窗 -->
+          <section class="dwm-client">
+            <div class="st-term-body mono">
+              <div><span class="t-ok">➜</span> <span class="t-acc">~</span> asctl svc status</div>
+              <div><span class="t-sec">SERVICE  PID   STATE   UPTIME  SOCKET</span></div>
+              <div>adwm     1042  active  2h14m   dwm.sock (ok)</div>
+              <div>acore    1045  active  2h14m   core.sock (ok)</div>
+              <div>ashell   1051  active  2h14m   bar/tray/notify/ime/menu</div>
+              <div>aclip    1054  active  2h14m   clip.sock (42 items, 6.8MB)</div>
+            </div>
+          </section>
+        </main>
+
+        <!-- 场景 1 叠加：Notify + IME + aclip pin -->
+        <div id="layerTilingOverlays">
+          <!-- 右上角通知堆叠 -->
+          <div class="notify-stack" style="position:absolute; top:50px; right:16px; z-index:40;">
+            <div class="notify-card urgent">
+              <div class="notify-stripe"></div>
+              <div class="notify-body">
+                <div class="notify-head">
+                  <span>aclip · 剪贴板守护</span>
+                  <span>刚刚</span>
+                </div>
+                <div class="notify-title">大尺寸图片已入库内存环</div>
+                <div class="notify-text">通过 INCR 协议接收 PNG (1280×720, 84 KB)，可按 Mod4+P 一键贴图。</div>
+                <div class="notify-actions">
+                  <div class="notify-btn primary">立即贴图</div>
+                  <div class="notify-btn">保存文件</div>
+                </div>
+              </div>
+            </div>
+            <div class="notify-card">
+              <div class="notify-stripe"></div>
+              <div class="notify-body">
+                <div class="notify-head">
+                  <span>acore · 配置热重载</span>
+                  <span>2 分钟前</span>
+                </div>
+                <div class="notify-title">主题与键盘绑定已同步</div>
+                <div class="notify-text">已推送至 dwm.sock 与 ashell（耗时 3ms）。</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 光标旁 IME 候选框 -->
+          <div class="ime-popup" style="position:absolute; left:492px; top:565px; z-index:45;">
+            <div class="ime-preedit mono">
+              <span>zhong'wen<span style="color:var(--accent)">|</span></span>
+              <span style="font-size:11px; color:var(--fg-muted)">全拼 · fcitx5</span>
+            </div>
+            <div class="ime-cands">
+              <div class="ime-cand active"><span class="ime-idx">1</span> 中文</div>
+              <div class="ime-cand"><span class="ime-idx">2</span> 钟文</div>
+              <div class="ime-cand"><span class="ime-idx">3</span> 终温</div>
+              <div class="ime-cand"><span class="ime-idx">4</span> 忠文</div>
+              <div class="ime-cand"><span class="ime-idx">5</span> 衷文</div>
+              <span class="mono" style="font-size:11px; color:var(--fg-muted); margin-left:6px;">&lt; 1/4 &gt;</span>
+            </div>
+          </div>
+
+          <!-- 主工作区置顶 aclip pin 贴图悬浮窗 -->
+          <div class="aclip-pin" style="position:absolute; left:1310px; top:660px; width:460px; height:290px; z-index:35; border-radius:4px;">
+            <div class="pin-badge mono">PIN · 100%</div>
+            <svg width="460" height="290" viewBox="0 0 460 290" fill="none">
+              <rect width="460" height="290" fill="var(--bg-elevated)"/>
+              <rect x="24" y="34" width="120" height="54" rx="6" fill="var(--bg-surface)" stroke="var(--accent)" stroke-width="1.5"/>
+              <text x="84" y="65" text-anchor="middle" fill="var(--fg-primary)" font-size="13" font-weight="700" font-family="JetBrains Mono">adwm (L0)</text>
+              <line x1="144" y1="61" x2="188" y2="61" stroke="var(--fg-secondary)" stroke-width="1.5"/>
+              <rect x="188" y="34" width="120" height="54" rx="6" fill="var(--bg-surface)" stroke="var(--border-strong)" stroke-width="1.5"/>
+              <text x="248" y="65" text-anchor="middle" fill="var(--fg-primary)" font-size="13" font-weight="700" font-family="JetBrains Mono">acore (L1)</text>
+              <path d="M248 88 V136 H124 V166 M248 136 H364 V166" stroke="var(--fg-secondary)" stroke-width="1.5"/>
+              <rect x="54" y="166" width="140" height="56" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
+              <text x="124" y="198" text-anchor="middle" fill="var(--fg-primary)" font-size="12.5" font-weight="700" font-family="JetBrains Mono">ashell (0-Alpha)</text>
+              <rect x="294" y="166" width="136" height="56" rx="6" fill="var(--bg-surface)" stroke="var(--success)" stroke-width="1.5"/>
+              <text x="362" y="198" text-anchor="middle" fill="var(--fg-primary)" font-size="12.5" font-weight="700" font-family="JetBrains Mono">aclip (RAM)</text>
+              <text x="24" y="262" fill="var(--fg-muted)" font-size="11.5" font-family="JetBrains Mono">滚轮缩放 · 左键拖动 · Esc 关闭</text>
+            </svg>
+          </div>
+        </div>
+
+        <!-- 场景 2 叠加：瞬弹菜单 ashell/menu -->
+        <div id="layerMenuOverlay" class="hidden" style="position:absolute; top:140px; left:620px; z-index:50;">
+          <div class="ashell-menu">
+            <div class="menu-search-row">
+              <span class="menu-mode-tag mono">CLIPBOARD</span>
+              <div class="menu-input mono">arch<span class="cursor-block"></span></div>
+              <span class="mono" style="font-size:12px; color:var(--fg-muted)">4 / 42 条</span>
+            </div>
+            <div class="menu-list">
+              <div class="menu-item selected">
+                <div class="menu-item-left">
+                  <div style="width:42px; height:28px; background:var(--bg-bar); border:1px solid var(--border-strong); border-radius:4px; display:flex; align-items:center; justify-content:center;">
+                    <svg width="24" height="16" viewBox="0 0 24 16"><rect x="2" y="2" width="8" height="12" fill="var(--accent)"/><rect x="12" y="2" width="10" height="5" fill="var(--success)"/><rect x="12" y="9" width="10" height="5" fill="var(--fg-muted)"/></svg>
+                  </div>
+                  <div>
+                    <div class="menu-item-title mono">[IMG 1280x720 84KB] 架构分层示意图</div>
+                    <div class="menu-item-sub">2 分钟前 · image/png · 内存条目 #41</div>
+                  </div>
+                </div>
+                <span class="menu-badge img mono">PNG</span>
+              </div>
+              <div class="menu-item">
+                <div class="menu-item-left">
+                  <div>
+                    <div class="menu-item-title mono">https://specifications.freedesktop.org/wm/latest/ar01s05.html</div>
+                    <div class="menu-item-sub">8 分钟前 · 检测到 URL 链接</div>
+                  </div>
+                </div>
+                <span class="menu-badge url mono">URL</span>
+              </div>
+              <div class="menu-item">
+                <div class="menu-item-left">
+                  <div>
+                    <div class="menu-item-title mono">~/Pictures/arch-diagram-v2.png</div>
+                    <div class="menu-item-sub">15 分钟前 · 本地存在文件 (142 KB)</div>
+                  </div>
+                </div>
+                <span class="menu-badge mono">PATH</span>
+              </div>
+              <div class="menu-item">
+                <div class="menu-item-left">
+                  <div>
+                    <div class="menu-item-title mono">XFixesSelectSelectionInput(dpy, win, XA_CLIPBOARD, ...)</div>
+                    <div class="menu-item-sub">26 分钟前 · UTF8_STRING (58 B)</div>
+                  </div>
+                </div>
+                <span class="menu-badge mono">TEXT</span>
+              </div>
+            </div>
+            <div class="menu-footer mono">
+              <span><span class="kbd">Enter</span>复制</span>
+              <span><span class="kbd">Ctrl+S</span>保存文件</span>
+              <span><span class="kbd">Ctrl+O</span>打开链接或路径</span>
+              <span><span class="kbd">Ctrl+P</span>贴图</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 场景 3：aclip shot 冻结截屏态 -->
+        <div id="layerShotScene" class="shot-overlay hidden" style="z-index:60;">
+          <div style="position:absolute; inset:0; padding:48px 24px; color:var(--bg-shot-dim-win);" class="mono">
+            <div style="width:940px; height:980px; background:var(--bg-shot-dim-win); border:1px solid var(--bg-shot-dim); float:left;"></div>
+            <div style="width:900px; height:480px; background:var(--bg-shot-dim-win); border:1px solid var(--bg-shot-dim); float:right;"></div>
+          </div>
+          <div class="shot-size-badge mono">1280 × 720 · (310, 165)</div>
+          <div class="shot-selection">
+            <div style="display:grid; grid-template-columns:1fr 1fr; height:100%; background:var(--bg-term);">
+              <div style="padding:28px; border-right:1px solid var(--border-subtle);" class="mono">
+                <div style="color:var(--accent); font-size:15px; font-weight:700; margin-bottom:14px;">ASuckless Snapshot Region</div>
+                <div style="color:var(--fg-primary); font-size:14px; line-height:1.8;">
+                  • 纯内存预暗化选区外像素 (coeff = 0.42)<br>
+                  • 无合成器实现聚光灯遮罩<br>
+                  • CRTC 分块抓取规避多屏死区 BadMatch
+                </div>
+                <svg width="460" height="240" viewBox="0 0 460 240" style="margin-top:24px;">
+                  <rect x="20" y="20" width="210" height="86" rx="6" fill="none" stroke="var(--urgent)" stroke-width="3"/>
+                  <path d="M240 160 L350 90" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/>
+                  <polygon points="356,86 336,88 345,103" fill="var(--accent)"/>
+                  <rect x="40" y="135" width="18" height="18" fill="var(--bg-hover)"/>
+                  <rect x="58" y="135" width="18" height="18" fill="var(--border-strong)"/>
+                  <rect x="76" y="135" width="18" height="18" fill="var(--bg-elevated)"/>
+                  <rect x="40" y="153" width="18" height="18" fill="var(--border-strong)"/>
+                  <rect x="58" y="153" width="18" height="18" fill="var(--bg-hover)"/>
+                  <rect x="76" y="153" width="18" height="18" fill="var(--bg-surface)"/>
+                </svg>
+              </div>
+              <div style="padding:28px; background:var(--bg-surface);">
+                <div style="font-size:14px; font-weight:700; margin-bottom:10px;">标注渲染缓存区</div>
+                <div style="height:260px; background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:8px; padding:18px;" class="mono">
+                  <div class="t-acc">POST-CAPTURE PIPELINE</div>
+                  <div class="t-sec" style="margin-top:8px;">1. XRRGetScreenResourcesCurrent()</div>
+                  <div class="t-sec">2. XShmGetImage() per active CRTC</div>
+                  <div class="t-sec">3. Map override_redirect + Grab</div>
+                  <div class="t-ok">4. Commit -&gt; clip.sock PUT image/png</div>
+                </div>
+              </div>
+            </div>
+            <div class="shot-handle" style="left:-4px; top:-4px;"></div>
+            <div class="shot-handle" style="left:calc(50% - 4px); top:-4px;"></div>
+            <div class="shot-handle" style="right:-4px; top:-4px;"></div>
+            <div class="shot-handle" style="left:-4px; top:calc(50% - 4px);"></div>
+            <div class="shot-handle" style="right:-4px; top:calc(50% - 4px);"></div>
+            <div class="shot-handle" style="left:-4px; bottom:-4px;"></div>
+            <div class="shot-handle" style="left:calc(50% - 4px); bottom:-4px;"></div>
+            <div class="shot-handle" style="right:-4px; bottom:-4px;"></div>
+          </div>
+
+          <div class="shot-loupe">
+            <svg width="136" height="104" viewBox="0 0 136 104">
+              <rect width="136" height="104" fill="var(--bg-surface)"/>
+              <g>
+                <rect x="0" y="0" width="68" height="52" fill="var(--bg-elevated)"/>
+                <rect x="51" y="34" width="34" height="34" fill="var(--accent)"/>
+                <rect x="85" y="52" width="51" height="52" fill="var(--bg-term)"/>
+              </g>
+              <path d="M0 17H136 M0 34H136 M0 52H136 M0 69H136 M0 86H136 M17 0V104 M34 0V104 M51 0V104 M68 0V104 M85 0V104 M102 0V104 M119 0V104" stroke="var(--border-subtle)" stroke-width="1"/>
+              <rect x="51" y="34" width="17" height="18" fill="none" stroke="var(--urgent)" stroke-width="1.5"/>
+            </svg>
+            <div class="loupe-info mono">
+              <span style="display:inline-block; width:12px; height:12px; background:var(--accent); border:1px solid var(--border-strong); border-radius:2px;"></span>
+              <span>#4F8FF7</span>
+            </div>
+          </div>
+
+          <div class="shot-toolbar">
+            <div class="shot-tool-btn active">矩形</div>
+            <div class="shot-tool-btn">箭头</div>
+            <div class="shot-tool-btn">马赛克</div>
+            <div class="shot-tool-btn">画笔</div>
+            <div class="shot-tool-btn">撤销</div>
+            <div class="shot-sep"></div>
+            <div class="shot-tool-btn">贴图</div>
+            <div class="shot-tool-btn">保存</div>
+            <div class="shot-tool-btn confirm">复制 ✓</div>
+          </div>
+        </div>
+
+        <!-- 场景 4：asettings 独立设置面板 -->
+        <div id="layerSettingsScene" class="hidden" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; z-index:55;">
+          <div class="asettings-win" style="transform:scale(1.18);">
+            <div class="settings-nav">
+              <div class="settings-brand">
+                <strong>asettings</strong>
+                <span class="mono" style="font-size:11px; color:var(--fg-muted)">v0.1</span>
+              </div>
+              <div class="settings-nav-item active">1. 外观与主题</div>
+              <div class="settings-nav-item">2. 窗口与桌面</div>
+              <div class="settings-nav-item">3. 顶栏与通知</div>
+              <div class="settings-nav-item">4. 快捷键</div>
+              <div class="settings-nav-item">5. 剪贴板与截图</div>
+              <div class="settings-nav-item">6. 输入法</div>
+              <div class="settings-nav-item">7. 锁屏与默认应用</div>
+            </div>
+            <div class="settings-content">
+              <div class="settings-head">
+                <div>
+                  <div style="font-size:16px; font-weight:700;">外观与主题 (0-Alpha Tokens)</div>
+                  <div style="font-size:12px; color:var(--fg-secondary);">修改即时写入 ~/.config/asuckless/ 并推送热重载</div>
+                </div>
+                <div class="sync-pill mono">core.sock 已同步</div>
+              </div>
+              <div class="setting-group-box">
+                <div class="setting-row">
+                  <div>
+                    <strong>实色主题方案</strong>
+                    <small>无透明通道，仅切换实色阶梯与描边色表</small>
+                  </div>
+                  <div class="swatch-row">
+                    <div class="swatch" style="background:#0E1116;"></div>
+                    <div class="swatch" style="background:#1A1F29;"></div>
+                    <div class="swatch" style="background:#4F8FF7;"></div>
+                    <div class="swatch" style="background:#3FB950;"></div>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <div>
+                    <strong>界面主字体 / 等宽字体</strong>
+                    <small>Pango 字体回退链</small>
+                  </div>
+                  <div class="input-box mono">Inter, Noto Sans CJK SC · 13px</div>
+                </div>
+              </div>
+              <div class="setting-group-box">
+                <div class="setting-row">
+                  <div>
+                    <strong>XShape 组件圆角半径 (sm / md / lg)</strong>
+                    <small>顶栏胶囊、通知卡片、启动器浮层</small>
+                  </div>
+                  <div class="input-box mono">6px / 10px / 12px</div>
+                </div>
+                <div class="setting-row">
+                  <div>
+                    <strong>1px 结构细描边</strong>
+                    <small>无合成器阴影下的窗口边界分割</small>
+                  </div>
+                  <div class="switch-on"><div class="switch-knob"></div></div>
+                </div>
+                <div class="setting-row">
+                  <div>
+                    <strong>焦点窗口边框宽度 / 平铺间隙</strong>
+                    <small>同步至 dwm.sock</small>
+                  </div>
+                  <div class="input-box mono">border: 2px · gap: 8px</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 场景 5：alock 原生锁屏态 -->
+        <div id="layerLockScene" class="alock-screen hidden" style="z-index:70;">
+          <svg style="position:absolute; inset:0; width:100%; height:100%;" viewBox="0 0 1920 1080" preserveAspectRatio="none">
+            <rect width="1920" height="1080" fill="var(--bg-canvas)"/>
+            <polygon points="0,0 1120,0 640,1080 0,1080" fill="var(--bg-wallpaper-a)"/>
+            <polygon points="1120,0 1920,0 1920,760 920,1080" fill="var(--bg-wallpaper-b)"/>
+          </svg>
+          <div class="alock-center">
+            <div class="alock-time mono">16:38</div>
+            <div class="alock-date">2026年12月15日 星期二 · ASuckless Session Locked</div>
+            <div class="alock-ring-wrap">
+              <svg width="112" height="112" viewBox="0 0 112 112">
+                <circle cx="56" cy="56" r="48" fill="var(--bg-surface)" stroke="var(--border-strong)" stroke-width="3"/>
+                <path d="M56 8 A48 48 0 1 1 14 78" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round"/>
+              </svg>
+              <div class="alock-dots">
+                <div class="alock-dot"></div>
+                <div class="alock-dot"></div>
+                <div class="alock-dot"></div>
+                <div class="alock-dot"></div>
+              </div>
+            </div>
+            <div class="alock-hint mono">PAM 认证就绪 · 输入密码后按 Enter 解锁</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- 5 组高清独立切片总览 -->
+  <!-- =================================================================== -->
+  <div class="slices-container">
+    <div class="section-label">
+      <h2>五大核心交互组件高清状态切片</h2>
+      <span>每组均严格遵循 0-Alpha 实色分层与 1px 描边规约</span>
+    </div>
+
+    <!-- 切片 1：顶栏双态 -->
+    <section class="slice-card">
+      <div class="slice-head">
+        <h3>切片 1 · 顶栏 ashell/bar（T 平铺极简标题 vs M/F 自动展开窗口 Tab 条）</h3>
+        <span class="mono">height: 30px · 1px bottom border · XEmbed 24-bit TrueColor + SNI</span>
+      </div>
+      <div class="sub-label">状态 A：T（平铺模式）— 保持极简应用标与焦点标题</div>
+      <header class="ashell-bar" style="border:1px solid var(--border-subtle); border-radius:6px; margin-bottom:14px;">
+        <div class="bar-left">
+          <div class="sys-logo-btn">
+            <svg width="14" height="14" viewBox="-100 -100 200 200" fill="none" stroke-linecap="round" stroke-linejoin="miter">
+              <path d="M -50,0 L 0,-86.6 L 50,0 L 0,86.6 Z" stroke="var(--fg-primary)" stroke-width="11"/>
+              <path d="M -19.1,-53.5 L 19.1,-53.5" stroke="var(--fg-primary)" stroke-width="9.5"/>
+              <path d="M -18,-10 L -18,24 L -2,24" stroke="var(--brand-cyan)" stroke-width="10"/>
+              <path d="M 5,-10 L 18,-10 L 18,4" stroke="var(--brand-cyan)" stroke-width="10"/>
+            </svg>
+          </div>
+          <div class="tag-strip mono">
+            <div class="tag-pill active">1</div><div class="tag-pill occupied">2</div><div class="tag-pill">3</div><div class="tag-pill urgent">4</div>
+          </div>
+          <div class="layout-badge mono">T</div>
+        </div>
+        <div class="bar-center">
+          <div class="title-minimal"><span class="title-app-tag mono">st</span><span>nvim src/ashell/bar.c</span></div>
+        </div>
+        <div class="bar-right">
+          <div class="mod-pill warn mono">CAPS</div>
+          <div class="mod-pill exec-mod mono">♪ 72%</div>
+          <div class="mod-pill mono">↓12.4M ↑1.8M</div>
+          <div class="mod-pill mono">/ 128G</div>
+          <div class="mod-pill mono">18% · 9.4G</div>
+          <div class="mod-pill ime-btn">中</div>
+          <div class="quick-group"><div class="quick-btn mono">C</div><div class="quick-btn mono">S</div><div class="quick-btn mono">L</div></div>
+          <div class="tray-box"><span class="mono" style="font-size:11px; color:var(--success)">●</span><span class="mono" style="font-size:11px; color:var(--accent)">▲</span></div>
+          <div class="mod-pill clock mono">16:38</div>
+        </div>
+      </header>
+
+      <div class="sub-label">状态 B：M / F（单窗或浮动模式）— 自动展开可点击窗口 Tab 条（左键聚焦 / 中键关闭 / 滚轮切换）</div>
+      <header class="ashell-bar" style="border:1px solid var(--border-subtle); border-radius:6px;">
+        <div class="bar-left">
+          <div class="sys-logo-btn">
+            <svg width="14" height="14" viewBox="-100 -100 200 200" fill="none" stroke-linecap="round" stroke-linejoin="miter">
+              <path d="M -50,0 L 0,-86.6 L 50,0 L 0,86.6 Z" stroke="var(--fg-primary)" stroke-width="11"/>
+              <path d="M -19.1,-53.5 L 19.1,-53.5" stroke="var(--fg-primary)" stroke-width="9.5"/>
+              <path d="M -18,-10 L -18,24 L -2,24" stroke="var(--brand-cyan)" stroke-width="10"/>
+              <path d="M 5,-10 L 18,-10 L 18,4" stroke="var(--brand-cyan)" stroke-width="10"/>
+            </svg>
+          </div>
+          <div class="tag-strip mono">
+            <div class="tag-pill occupied">1</div><div class="tag-pill active">2</div><div class="tag-pill occupied">3</div><div class="tag-pill">4</div>
+          </div>
+          <div class="layout-badge mono">M/F</div>
+        </div>
+        <div class="bar-center">
+          <div class="win-tab-strip">
+            <div class="win-tab active"><span class="mono">st · nvim bar.c</span><span class="win-tab-close">×</span></div>
+            <div class="win-tab"><span class="mono">st · make -j7</span><span class="win-tab-close">×</span></div>
+            <div class="win-tab"><span>EWMH Spec</span><span class="win-tab-close">×</span></div>
+          </div>
+        </div>
+        <div class="bar-right">
+          <div class="mod-pill mono">NUM</div>
+          <div class="mod-pill exec-mod mono">♪ 72%</div>
+          <div class="mod-pill mono">↓2.1M ↑0.4M</div>
+          <div class="mod-pill mono">/ 128G</div>
+          <div class="mod-pill mono">14% · 9.2G</div>
+          <div class="mod-pill ime-btn" style="background:var(--bg-surface); border-color:var(--border-subtle); color:var(--fg-secondary);">EN</div>
+          <div class="quick-group"><div class="quick-btn mono">C</div><div class="quick-btn mono">S</div><div class="quick-btn mono">L</div></div>
+          <div class="tray-box"><span class="mono" style="font-size:11px; color:var(--success)">●</span></div>
+          <div class="mod-pill clock mono">16:38</div>
+        </div>
+      </header>
+    </section>
+
+    <!-- 切片 2：常驻瞬弹菜单三态 -->
+    <section class="slice-card">
+      <div class="slice-head">
+        <h3>切片 2 · 常驻瞬弹菜单 ashell/menu（白名单启动器 / 路径 Tab 补全 / 剪贴板历史）</h3>
+        <span class="mono">XUnmapWindow 待命 · 0ms 瞬弹 · 12px XShape 圆角</span>
+      </div>
+      <div class="slice-grid-3">
+        <div>
+          <div class="sub-label">形态 A：白名单应用启动器 (apps.list)</div>
+          <div class="ashell-menu" style="width:100%;">
+            <div class="menu-search-row">
+              <span class="menu-mode-tag mono">APPS</span>
+              <div class="menu-input mono">ter<span class="cursor-block"></span></div>
+            </div>
+            <div class="menu-list">
+              <div class="menu-item selected">
+                <div class="menu-item-left">
+                  <div>
+                    <div class="menu-item-title">Terminal (st)</div>
+                    <div class="menu-item-sub mono">st -e tmux new -A</div>
+                  </div>
+                </div>
+                <span class="menu-badge mono">白名单</span>
+              </div>
+              <div class="menu-item">
+                <div class="menu-item-left">
+                  <div>
+                    <div class="menu-item-title">Web Browser</div>
+                    <div class="menu-item-sub mono">LIBVA_DRIVER=iHD chromium</div>
+                  </div>
+                </div>
+                <span class="menu-badge mono">ENV</span>
+              </div>
+              <div class="menu-item">
+                <div class="menu-item-left">
+                  <div>
+                    <div class="menu-item-title">termdown</div>
+                    <div class="menu-item-sub mono">/usr/bin/termdown</div>
+                  </div>
+                </div>
+                <span class="menu-badge mono">$PATH</span>
+              </div>
+            </div>
+            <div class="menu-footer mono"><span><span class="kbd">Enter</span>启动</span><span><span class="kbd">Tab</span>切换全量 $PATH</span></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="sub-label">形态 B：命令 + 路径参数 Tab 补全</div>
+          <div class="ashell-menu" style="width:100%;">
+            <div class="menu-search-row">
+              <span class="menu-mode-tag mono">PATH</span>
+              <div class="menu-input mono">code ~/Code/AS<span class="cursor-block"></span></div>
+            </div>
+            <div class="menu-list">
+              <div class="menu-item selected">
+                <div class="menu-item-left">
+                  <div>
+                    <div class="menu-item-title mono"><span style="color:var(--accent)">~/Code/AS</span>uckless/</div>
+                    <div class="menu-item-sub">目录 · 6 子项 · Makefile</div>
+                  </div>
+                </div>
+                <span class="menu-badge mono">DIR</span>
+              </div>
+              <div class="menu-item">
+                <div class="menu-item-left">
+                  <div>
+                    <div class="menu-item-title mono"><span style="color:var(--accent)">~/Code/AS</span>-Notes/</div>
+                    <div class="menu-item-sub">目录 · 12 子项</div>
+                  </div>
+                </div>
+                <span class="menu-badge mono">DIR</span>
+              </div>
+              <div class="menu-item">
+                <div class="menu-item-left">
+                  <div>
+                    <div class="menu-item-title mono"><span style="color:var(--accent)">~/Code/AS</span>-Bench.sh</div>
+                    <div class="menu-item-sub">可执行脚本 · 2.4 KB</div>
+                  </div>
+                </div>
+                <span class="menu-badge mono">FILE</span>
+              </div>
+            </div>
+            <div class="menu-footer mono"><span><span class="kbd">Tab</span>最长前缀补全</span><span><span class="kbd">Enter</span>执行命令</span></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="sub-label">形态 C：剪贴板历史（文本 / PNG / URL / 本地路径）</div>
+          <div class="ashell-menu" style="width:100%;">
+            <div class="menu-search-row">
+              <span class="menu-mode-tag mono">CLIP</span>
+              <div class="menu-input mono" style="color:var(--fg-muted)">搜索剪贴板内存条目...</div>
+            </div>
+            <div class="menu-list">
+              <div class="menu-item selected">
+                <div class="menu-item-left">
+                  <div>
+                    <div class="menu-item-title mono">[IMG 1280x720 84KB]</div>
+                    <div class="menu-item-sub">PNG 截图 · 内存 #41</div>
+                  </div>
+                </div>
+                <span class="menu-badge img mono">IMG</span>
+              </div>
+              <div class="menu-item">
+                <div class="menu-item-left">
+                  <div>
+                    <div class="menu-item-title mono">https://asuckless.dev/spec</div>
+                    <div class="menu-item-sub">链接 · 支持一键打开</div>
+                  </div>
+                </div>
+                <span class="menu-badge url mono">URL</span>
+              </div>
+              <div class="menu-item">
+                <div class="menu-item-left">
+                  <div>
+                    <div class="menu-item-title mono">~/Docs/arch.md</div>
+                    <div class="menu-item-sub">本地路径 · 文本条目</div>
+                  </div>
+                </div>
+                <span class="menu-badge mono">PATH</span>
+              </div>
+            </div>
+            <div class="menu-footer mono">
+              <span><span class="kbd">Enter</span>复制</span>
+              <span><span class="kbd">Ctrl+S</span>保存</span>
+              <span><span class="kbd">Ctrl+O</span>打开</span>
+              <span><span class="kbd">Ctrl+P</span>贴图</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 切片 3：通知卡片与输入法候选框 -->
+    <section class="slice-card">
+      <div class="slice-head">
+        <h3>切片 3 · 通知卡片 &amp; 输入法候选框（ashell/notify &amp; ashell/ime）</h3>
+        <span class="mono">D-Bus org.freedesktop.Notifications + fcitx5 kimpanel</span>
+      </div>
+      <div class="slice-grid-2">
+        <div>
+          <div class="sub-label">右上角堆叠通知卡片（0-Alpha 实色分层 + 紧急色条 + 动作回调）</div>
+          <div class="notify-stack" style="width:100%; max-width:420px;">
+            <div class="notify-card urgent">
+              <div class="notify-stripe"></div>
+              <div class="notify-body">
+                <div class="notify-head"><span>alock · 安全预检告警</span><span>刚刚</span></div>
+                <div class="notify-title">检测到 Xorg 启用了 AllowClosedownGrabs</div>
+                <div class="notify-text">物理按压 XF86Ungrab 可能绕过锁屏抓取，建议关闭此 Xorg 选项。</div>
+                <div class="notify-actions">
+                  <div class="notify-btn primary">查看修复</div>
+                  <div class="notify-btn">忽略</div>
+                </div>
+              </div>
+            </div>
+            <div class="notify-card">
+              <div class="notify-stripe"></div>
+              <div class="notify-body">
+                <div class="notify-head"><span>aclip · 文件已保存</span><span>1 分钟前</span></div>
+                <div class="notify-title">已保存至 ~/Pictures/clip_20261215.png</div>
+                <div class="notify-text">大小：84.2 KB · 分辨率：1280 × 720</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="sub-label">光标旁极简圆角拼音候选框（横排 / 竖排可配）</div>
+          <div style="display:flex; flex-direction:column; gap:14px; align-items:flex-start;">
+            <div class="ime-popup">
+              <div class="ime-preedit mono">
+                <span>pin'ying<span style="color:var(--accent)">|</span></span>
+                <span style="font-size:11px; color:var(--fg-muted)">横排 · 5 项</span>
+              </div>
+              <div class="ime-cands">
+                <div class="ime-cand active"><span class="ime-idx">1</span> 拼音</div>
+                <div class="ime-cand"><span class="ime-idx">2</span> 拼英</div>
+                <div class="ime-cand"><span class="ime-idx">3</span> 频影</div>
+                <div class="ime-cand"><span class="ime-idx">4</span> 品映</div>
+                <div class="ime-cand"><span class="ime-idx">5</span> 聘迎</div>
+              </div>
+            </div>
+            <div class="ime-popup" style="min-width:210px;">
+              <div class="ime-preedit mono">
+                <span>suan'ci<span style="color:var(--accent)">|</span></span>
+                <span style="font-size:11px; color:var(--fg-muted)">竖排</span>
+              </div>
+              <div class="ime-cands" style="flex-direction:column; align-items:stretch;">
+                <div class="ime-cand active"><span class="ime-idx">1</span> 算词</div>
+                <div class="ime-cand"><span class="ime-idx">2</span> 酸醋</div>
+                <div class="ime-cand"><span class="ime-idx">3</span> 蒜刺</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 切片 4：独立设置面板 asettings & 原生锁屏 alock -->
+    <section class="slice-card">
+      <div class="slice-head">
+        <h3>切片 4 · 独立设置面板 asettings（7 分组）&amp; 原生锁屏 alock</h3>
+        <span class="mono">按需拉起 · 关闭即退归零 · libpam + 实色时钟密码环</span>
+      </div>
+      <div class="slice-grid-2">
+        <div style="overflow-x:auto;">
+          <div class="sub-label">asettings 左侧 7 分组导航（与第 7 组 mimeapps.list 联动）</div>
+          <div class="asettings-win" style="width:100%; min-width:560px; height:380px;">
+            <div class="settings-nav" style="width:180px;">
+              <div class="settings-nav-item">1. 外观与主题</div>
+              <div class="settings-nav-item">2. 窗口与桌面</div>
+              <div class="settings-nav-item">3. 顶栏与通知</div>
+              <div class="settings-nav-item">4. 快捷键</div>
+              <div class="settings-nav-item">5. 剪贴板与截图</div>
+              <div class="settings-nav-item">6. 输入法</div>
+              <div class="settings-nav-item active">7. 锁屏与默认应用</div>
+            </div>
+            <div class="settings-content" style="padding:14px 16px;">
+              <div class="settings-head">
+                <strong style="font-size:14px;">锁屏与默认应用 (mimeapps.list)</strong>
+                <span class="sync-pill mono">已同步</span>
+              </div>
+              <div class="setting-group-box">
+                <div class="setting-row"><span>锁屏壁纸 / 空闲超时</span><span class="input-box mono">~/Wallpapers/ · 600s</span></div>
+                <div class="setting-row"><span>浏览器 (x-scheme-handler/https)</span><span class="input-box mono">chromium.desktop</span></div>
+                <div class="setting-row"><span>终端 / 编辑器 / 看图</span><span class="input-box mono">st · nvim · nsxiv</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="sub-label">alock 全屏居中时钟与密码输入状态环（正常输入 / 认证错误）</div>
+          <div style="height:380px; border:1px solid var(--border-strong); border-radius:12px; overflow:hidden; position:relative;">
+            <div class="alock-screen">
+              <div class="alock-center">
+                <div class="alock-time mono" style="font-size:56px;">16:38</div>
+                <div class="alock-date" style="font-size:14px; margin-bottom:24px;">12月15日 星期二</div>
+                <div style="display:flex; gap:24px; align-items:center;">
+                  <div class="alock-ring-wrap" style="width:88px; height:88px;">
+                    <svg width="88" height="88" viewBox="0 0 88 88">
+                      <circle cx="44" cy="44" r="38" fill="var(--bg-surface)" stroke="var(--border-strong)" stroke-width="3"/>
+                      <path d="M44 6 A38 38 0 1 1 11 63" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round"/>
+                    </svg>
+                    <div class="alock-dots"><div class="alock-dot"></div><div class="alock-dot"></div><div class="alock-dot"></div></div>
+                  </div>
+                  <div class="alock-ring-wrap" style="width:88px; height:88px;">
+                    <svg width="88" height="88" viewBox="0 0 88 88">
+                      <circle cx="44" cy="44" r="38" fill="var(--urgent-soft)" stroke="var(--urgent)" stroke-width="4"/>
+                    </svg>
+                    <span class="mono" style="position:absolute; font-size:11px; font-weight:700; color:var(--urgent);">ERR</span>
+                  </div>
+                </div>
+                <div class="alock-hint mono" style="font-size:11.5px;">非 setuid libpam 校验 · Esc 清空输入</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 切片 5：截屏冻结与置顶贴图 -->
+    <section class="slice-card">
+      <div class="slice-head">
+        <h3>切片 5 · 截屏冻结 aclip shot &amp; 贴图悬浮窗 aclip pin</h3>
+        <span class="mono">0-Alpha 内存预暗化遮罩 + 像素放大镜取色 + 无边框细描边贴图</span>
+      </div>
+      <div class="slice-grid-2">
+        <div>
+          <div class="sub-label">aclip shot 静帧冻结：选区外预暗化 + 放大镜 #RRGGBB + 8 功能标注条</div>
+          <div style="height:290px; background:var(--bg-shot-dim); border:1px solid var(--border-strong); border-radius:10px; position:relative; overflow:hidden;">
+            <div style="position:absolute; left:24px; top:14px;" class="shot-size-badge mono">1280 × 720</div>
+            <div style="position:absolute; left:24px; top:42px; width:360px; height:176px; background:var(--bg-term); border:2px solid var(--accent); padding:12px;">
+              <div class="mono" style="font-size:12px; color:var(--fg-primary);">选区内 100% 原亮度</div>
+              <svg width="210" height="110" viewBox="0 0 210 110" style="margin-top:8px;">
+                <rect x="6" y="10" width="90" height="44" rx="4" fill="none" stroke="var(--urgent)" stroke-width="2.5"/>
+                <path d="M110 74 L176 30" stroke="var(--accent)" stroke-width="2.5"/>
+                <polygon points="182,26 168,28 175,39" fill="var(--accent)"/>
+              </svg>
+            </div>
+            <div class="shot-loupe" style="left:auto; right:18px; top:28px; width:120px;">
+              <svg width="120" height="76" viewBox="0 0 120 76">
+                <rect width="120" height="76" fill="var(--bg-elevated)"/>
+                <rect x="40" y="20" width="40" height="36" fill="var(--accent)"/>
+                <path d="M0 19H120 M0 38H120 M0 57H120 M20 0V76 M40 0V76 M60 0V76 M80 0V76 M100 0V76" stroke="var(--border-subtle)"/>
+                <rect x="40" y="19" width="20" height="19" fill="none" stroke="var(--urgent)" stroke-width="1.5"/>
+              </svg>
+              <div class="loupe-info mono"><span>#4F8FF7</span></div>
+            </div>
+            <div class="shot-toolbar" style="left:24px; right:auto; top:230px; transform:scale(0.92); transform-origin:left top;">
+              <div class="shot-tool-btn active">矩形</div>
+              <div class="shot-tool-btn">箭头</div>
+              <div class="shot-tool-btn">马赛克</div>
+              <div class="shot-tool-btn">画笔</div>
+              <div class="shot-tool-btn">撤销</div>
+              <div class="shot-sep"></div>
+              <div class="shot-tool-btn">贴图</div>
+              <div class="shot-tool-btn">保存</div>
+              <div class="shot-tool-btn confirm">复制</div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="sub-label">aclip pin：全桌面粘滞置顶无边框贴图窗（滚轮缩放 / 细描边）</div>
+          <div style="height:290px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:10px; padding:24px; display:flex; align-items:center; justify-content:center;">
+            <div class="aclip-pin" style="width:400px; height:220px; border-radius:4px;">
+              <div class="pin-badge mono">PIN · 125%</div>
+              <div style="padding:18px; height:100%; display:flex; flex-direction:column; justify-content:space-between;" class="mono">
+                <div style="color:var(--accent); font-weight:700; font-size:13px;"># IPC 端口速查备忘贴图</div>
+                <div style="font-size:12px; color:var(--fg-secondary); line-height:1.7;">
+                  dwm.sock → set_tags / view / setlayout / bind_btn<br>
+                  core.sock → cfg get/set/reload / lock_enter<br>
+                  clip.sock → PUT &lt;mime&gt; &lt;len&gt; / LIST / GET
+                </div>
+                <div style="font-size:11px; color:var(--fg-muted);">无标题栏 · 全桌面粘滞 · Layer 2 Above</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+<script>
+  function fitPanorama() {
+    const vp = document.getElementById('panoViewport');
+    const scr = document.getElementById('screen1920');
+    const scale = vp.clientWidth / 1920;
+    scr.style.transform = `scale(${scale})`;
+  }
+  window.addEventListener('resize', fitPanorama);
+  fitPanorama();
+
+  const sceneDescriptions = {
+    tiling: '当前场景：dwm 纯平铺零标题栏 + ashell/bar (T模式) + notify + ime + aclip pin',
+    mf_menu: '当前场景：ashell/bar (M/F 展开窗口 Tab 条) + 常驻瞬弹菜单 ashell/menu',
+    shot: '当前场景：aclip shot 冻结截屏态（0-Alpha 内存预暗化选区外像素 + 放大镜取色 + 标注栏）',
+    settings: '当前场景：asettings 独立 7 分组设置面板（改完即推 core.sock，关闭即退）',
+    lock: '当前场景：alock 原生全屏锁屏态（实色壁纸 + 居中时钟 + PAM 密码环）'
+  };
+
+  function setScene(name, btnEl) {
+    document.querySelectorAll('.proto-controls .btn').forEach(b => {
+      if (b.id !== 'themeBtn') b.classList.remove('active');
+    });
+    btnEl.classList.add('active');
+    document.getElementById('sceneDesc').textContent = sceneDescriptions[name];
+
+    const bar = document.getElementById('panoBar');
+    const ws = document.getElementById('panoWorkspace');
+    const tilingOv = document.getElementById('layerTilingOverlays');
+    const menuOv = document.getElementById('layerMenuOverlay');
+    const shotSc = document.getElementById('layerShotScene');
+    const setSc = document.getElementById('layerSettingsScene');
+    const lockSc = document.getElementById('layerLockScene');
+
+    const badge = document.getElementById('panoLayoutBadge');
+    const barTitle = document.getElementById('panoBarTitle');
+    const barTabs = document.getElementById('panoBarTabs');
+
+    [tilingOv, menuOv, shotSc, setSc, lockSc].forEach(el => el.classList.add('hidden'));
+    bar.classList.remove('hidden');
+    ws.classList.remove('hidden');
+
+    if (name === 'tiling') {
+      badge.textContent = 'T';
+      barTitle.classList.remove('hidden');
+      barTabs.classList.add('hidden');
+      tilingOv.classList.remove('hidden');
+    } else if (name === 'mf_menu') {
+      badge.textContent = 'M';
+      barTitle.classList.add('hidden');
+      barTabs.classList.remove('hidden');
+      menuOv.classList.remove('hidden');
+    } else if (name === 'shot') {
+      bar.classList.add('hidden');
+      ws.classList.add('hidden');
+      shotSc.classList.remove('hidden');
+    } else if (name === 'settings') {
+      badge.textContent = 'T';
+      barTitle.classList.remove('hidden');
+      barTabs.classList.add('hidden');
+      setSc.classList.remove('hidden');
+    } else if (name === 'lock') {
+      bar.classList.add('hidden');
+      ws.classList.add('hidden');
+      lockSc.classList.remove('hidden');
+    }
+  }
+
+  function toggleTheme() {
+    const root = document.documentElement;
+    const btn = document.getElementById('themeBtn');
+    const isDark = root.getAttribute('data-theme') === 'dark';
+    root.setAttribute('data-theme', isDark ? 'light' : 'dark');
+    btn.textContent = isDark ? '切换深色 0-Alpha' : '切换浅色 0-Alpha';
+  }
+</script>
+</body>
+</html>

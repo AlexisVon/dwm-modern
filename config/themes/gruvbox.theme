@@ -1,0 +1,23 @@
+# dwm-modern 0-Alpha Gruvbox Dark Theme (Default)
+
+color.bg.canvas        = #1D2021
+color.bg.bar           = #282828
+color.bg.surface       = #32302F
+color.bg.elevated      = #3C3836
+color.bg.hover         = #504945
+
+color.fg.primary       = #EBDBB2
+color.fg.secondary     = #D5C4A1
+color.fg.muted         = #928374
+
+color.accent           = #458588
+color.accent.soft      = #32484A
+color.brand            = #83A598
+color.success          = #98971A
+color.warning          = #D79921
+color.urgent           = #CC241D
+
+color.border.subtle    = #504945
+color.border.strong    = #665C54
+color.border.focus     = #458588
+color.border.unfocused = #504945
