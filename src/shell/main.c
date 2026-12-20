@@ -168,11 +168,13 @@ reload_all(AshellCtx* ctx) {
     ime_reload(ctx);
     menu_reload(ctx);
     calendar_reload(ctx);
+    if (page_is_open("script_popup"))
+        page_close(ctx);
+    script_popup_destroy(ctx);
     ctx->dirty_bar = 1;
     ctx->dirty_notify = 1;
     ctx->dirty_ime = 1;
     ctx->dirty_menu = 1;
-    ctx->dirty_sysmon = 1;
     ctx->dirty_page = 1;
     ctx->dirty_switcher = 1;
 }
@@ -184,8 +186,8 @@ core_handle_line(AshellCtx* ctx, const char* line) {
     } else if (strcmp(line, "event lock_enter") == 0) {
         ctx->locked = 1;
         menu_close(ctx);
-        sysmon_close(ctx);
         page_close(ctx);
+        script_popup_destroy(ctx);
         switcher_close(ctx);
         notify_set_locked(ctx, 1);
     } else if (strcmp(line, "event lock_exit") == 0) {
@@ -218,9 +220,9 @@ core_handle_line(AshellCtx* ctx, const char* line) {
         while (*arg == ' ') arg++;
         menu_open(ctx, *arg ? arg : "apps");
     } else if (strcmp(line, "event action sysmon") == 0) {
-        sysmon_open(ctx, 1);
+        page_toggle(ctx, "sysmon");
     } else if (strcmp(line, "event action notify") == 0) {
-        notify_open_center(ctx, 1);
+        page_toggle(ctx, "notify");
     } else if (strncmp(line, "event action page ", 18) == 0) {
         const char* id = line + 18;
         while (*id == ' ') id++;
@@ -312,11 +314,12 @@ int main(int argc, char* argv[]) {
     wallpaper_init(&ctx);
     bar_init(&ctx);
     tray_init(&ctx);
+    page_init(&ctx);
     notify_init(&ctx);
     ime_init(&ctx);
     menu_init(&ctx);
     sysmon_init(&ctx);
-    page_init(&ctx);
+    script_popup_init(&ctx);
     calendar_init(&ctx);
     reminder_init(&ctx);
     switcher_init(&ctx);
@@ -333,6 +336,8 @@ int main(int argc, char* argv[]) {
             if (ev.type == ConfigureNotify && ev.xconfigure.window == ctx.root) {
                 ctx.sw = ev.xconfigure.width;
                 ctx.sh = ev.xconfigure.height;
+                page_close(&ctx);
+                menu_close(&ctx);
                 wallpaper_apply(&ctx);
                 bar_reload(&ctx);
                 tray_reposition(&ctx);
@@ -343,7 +348,6 @@ int main(int argc, char* argv[]) {
             notify_handle_xevent(&ctx, &ev);
             ime_handle_xevent(&ctx, &ev);
             menu_handle_xevent(&ctx, &ev);
-            sysmon_handle_xevent(&ctx, &ev);
             page_handle_xevent(&ctx, &ev);
             switcher_handle_event(&ctx, &ev);
         }
@@ -361,8 +365,8 @@ int main(int argc, char* argv[]) {
         notify_tick(&ctx, now);
         wallpaper_tick(&ctx, now);
         ime_tick(&ctx, now);
-        sysmon_tick(&ctx, now);
         page_tick(&ctx, now);
+        script_popup_tick(&ctx, now);
         reminder_tick(&ctx, now);
         if (core_fd < 0 && now - last_core_retry >= 2000) {
             last_core_retry = now;
@@ -374,13 +378,12 @@ int main(int argc, char* argv[]) {
         if (ctx.dirty_notify) notify_render(&ctx);
         if (ctx.dirty_ime) ime_render(&ctx);
         if (ctx.dirty_menu) menu_render(&ctx);
-        if (ctx.dirty_sysmon) sysmon_render(&ctx);
         if (ctx.dirty_page) page_render(&ctx);
         if (ctx.dirty_switcher) switcher_render(&ctx);
         XFlush(ctx.dpy);
 
         /* 5. Build pollfd set & wait until next event or nearest timer */
-        struct pollfd pfds[6 + 24 + MAX_DBUS_WATCHES];
+        struct pollfd pfds[7 + 24 + MAX_DBUS_WATCHES];
         int dbus_map[MAX_DBUS_WATCHES];
         int p_fds[24];
         nfds_t nfds = 0;
@@ -411,6 +414,11 @@ int main(int argc, char* argv[]) {
         for (int i = 0; i < npf; i++)
             pfds[nfds++] = (struct pollfd){.fd = p_fds[i], .events = POLLIN};
 
+        int spfd = script_popup_fd();
+        int idx_sp = (spfd >= 0) ? (int) nfds : -1;
+        if (spfd >= 0)
+            pfds[nfds++] = (struct pollfd){.fd = spfd, .events = POLLIN};
+
         int ndw = 0;
         for (int i = 0; i < ndbus_watches; i++) {
             if (!dbus_watch_get_enabled(dbus_watches[i]))
@@ -437,6 +445,9 @@ int main(int argc, char* argv[]) {
         int rt = reminder_next_timeout_ms(now);
         if (rt >= 0 && rt < timeout_ms)
             timeout_ms = rt;
+        int st = script_popup_next_timeout_ms(now);
+        if (st >= 0 && st < timeout_ms)
+            timeout_ms = st;
 
         if (XPending(ctx.dpy) > 0)
             timeout_ms = 0;
@@ -467,6 +478,8 @@ int main(int argc, char* argv[]) {
             if (pfds[p_base + i].revents & (POLLIN | POLLHUP | POLLERR))
                 bar_plugin_on_readable(&ctx, p_fds[i]);
         }
+        if (idx_sp >= 0 && (pfds[idx_sp].revents & (POLLIN | POLLHUP | POLLERR)))
+            script_popup_on_readable(&ctx);
 
         int dw_base = (int) nfds - ndw;
         DBusWatch* ready_w[MAX_DBUS_WATCHES];
@@ -498,8 +511,8 @@ int main(int argc, char* argv[]) {
     }
 
     switcher_destroy(&ctx);
+    script_popup_destroy(&ctx);
     page_destroy(&ctx);
-    sysmon_destroy(&ctx);
     menu_destroy(&ctx);
     ime_destroy(&ctx);
     notify_destroy(&ctx);

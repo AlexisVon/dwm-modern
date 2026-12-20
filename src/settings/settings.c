@@ -47,14 +47,17 @@ typedef struct {
     double fmin, fmax, fstep;
 } SettingItem;
 
-static const char* group_names[7] = {
+#define NUM_GROUPS 8
+
+static const char* group_names[NUM_GROUPS] = {
     "Appearance",
     "Windows",
     "Bar & Notify",
     "Keybindings",
     "Clipboard",
     "Input Method",
-    "Lock & Apps"};
+    "Lock & Apps",
+    "Services"};
 
 static const SettingItem setting_items[] = {
     /* 0: Appearance & Desktop Wallpaper */
@@ -104,13 +107,17 @@ static const SettingItem setting_items[] = {
     {6, "Terminal Scrollback", "st.scrollback_lines", CtrlStepInt, {0}, 0, 500, 20000, 500, 0, 0, 0},
     {6, "Default Browser", "app.browser", CtrlCycle, {"firefox", "chromium"}, 2, 0, 0, 0, 0, 0, 0},
     {6, "Default Files", "app.files", CtrlCycle, {"pcmanfm", "thunar"}, 2, 0, 0, 0, 0, 0, 0},
+
+    /* 7: Attached Services (supervised by dwm-core) */
+    {7, "Attached Services", "svc.attached.count", CtrlStepInt, {0}, 0, 0, 16, 1, 0, 0, 0},
+    {7, "Refresh Status", "__svc_refresh__", CtrlAction, {"Refresh"}, 1, 0, 0, 0, 0, 0, 0},
 };
 
 typedef struct {
     int x, y, w, h;
     int item_idx;
     int dir; /* -1, 0, +1 */
-    int dyn_kind; /* 0=static, 1..4=script slots, 10=kb_add, 11=kb_del, 20=im_page, 21=im_up, 22=im_dn, 23=im_del, 24=im_add */
+    int dyn_kind; /* 0=static, 1..5=script slots, 10=kb_add, 11=kb_del, 20..24=ime, 30..31=first_run, 41..44=svc fields, 45..47=svc start/stop/restart */
     int slot_idx;
     int sub_idx;
 } BtnRect;
@@ -233,15 +240,18 @@ static void init_cursor_themes(void) {
         snprintf(cursor_themes[ncursor_themes++], sizeof(cursor_themes[0]), "Adwaita");
 }
 
-static void
-send_sock_cmd(const char* sock, const char* cmd) {
+static int
+query_sock_cmd(const char* sock, const char* cmd, char* out, size_t cap) {
+    if (out && cap > 0)
+        out[0] = '\0';
     int fd = as_ipc_connect(sock, 0);
     if (fd < 0)
-        return;
+        return -1;
     char buf[512];
+    int rc = -1;
     int n = snprintf(buf, sizeof(buf), "%s\n", cmd);
     if (n > 0 && (size_t) n < sizeof(buf) && as_write_all(fd, buf, (size_t) n) == 0) {
-        char resp[256];
+        char resp[AS_IPC_LINE_MAX];
         size_t pos = 0;
         while (pos + 1 < sizeof(resp)) {
             struct pollfd pfd = {.fd = fd, .events = POLLIN};
@@ -262,8 +272,66 @@ send_sock_cmd(const char* sock, const char* cmd) {
             if (strchr(resp, '\n'))
                 break;
         }
+        if (pos > 0) {
+            while (pos > 0 && (resp[pos - 1] == '\n' || resp[pos - 1] == '\r'))
+                resp[--pos] = '\0';
+            if (out && cap > 0)
+                snprintf(out, cap, "%s", resp);
+            rc = 0;
+        }
     }
     close(fd);
+    return rc;
+}
+
+static void
+send_sock_cmd(const char* sock, const char* cmd) {
+    query_sock_cmd(sock, cmd, NULL, 0);
+}
+
+typedef struct {
+    char name[64];
+    char state[48];
+} SvcLiveInfo;
+
+static SvcLiveInfo svc_live[16];
+static int nsvc_live = 0;
+static int svc_core_online = 0;
+
+static void
+refresh_svc_status(void) {
+    nsvc_live = 0;
+    svc_core_online = 0;
+    char resp[AS_IPC_LINE_MAX];
+    if (query_sock_cmd(AS_SOCK_CORE, "svc status", resp, sizeof(resp)) != 0)
+        return;
+    if (strncmp(resp, "ok ", 3) != 0)
+        return;
+    svc_core_online = 1;
+    char* save = NULL;
+    for (char* tok = strtok_r(resp + 3, " ", &save); tok && nsvc_live < 16;
+         tok = strtok_r(NULL, " ", &save)) {
+        if (strncmp(tok, "attached:", 9) != 0)
+            continue;
+        char* eq = strchr(tok + 9, '=');
+        if (!eq)
+            continue;
+        *eq = '\0';
+        snprintf(svc_live[nsvc_live].name, sizeof(svc_live[nsvc_live].name), "%s", tok + 9);
+        snprintf(svc_live[nsvc_live].state, sizeof(svc_live[nsvc_live].state), "%s", eq + 1);
+        nsvc_live++;
+    }
+}
+
+static const char*
+find_svc_state(const char* name) {
+    if (!svc_core_online)
+        return "offline";
+    for (int i = 0; i < nsvc_live; i++) {
+        if (strcmp(svc_live[i].name, name) == 0)
+            return svc_live[i].state;
+    }
+    return "stopped";
 }
 
 static int
@@ -755,14 +823,14 @@ render(as_surface* s) {
     int side_view_h = s->h - SIDEBAR_Y - 8;
     if (side_view_h < 1) side_view_h = 1;
     side_bottom = SIDEBAR_Y + side_view_h;
-    int side_content_h = 7 * 44;
+    int side_content_h = NUM_GROUPS * 44;
     side_max_scroll = (side_content_h > side_view_h) ? (side_content_h - side_view_h) : 0;
     side_scroll_y = clamp_int(side_scroll_y, 0, side_max_scroll);
 
     cairo_save(cr);
     cairo_rectangle(cr, 0, SIDEBAR_Y, SIDEBAR_W, side_view_h);
     cairo_clip(cr);
-    for (int g = 0; g < 7; g++) {
+    for (int g = 0; g < NUM_GROUPS; g++) {
         int gy = SIDEBAR_Y + g * 44 - side_scroll_y;
         if (gy + 36 < SIDEBAR_Y || gy > side_bottom)
             continue;
@@ -807,6 +875,9 @@ render(as_surface* s) {
     int nscripts = 0;
     if (active_group == 2)
         nscripts = clamp_int(as_cfg_get_int(&cfg, "bar.scripts.count", 0), 0, 8);
+    int nsvcs = 0;
+    if (active_group == 7)
+        nsvcs = clamp_int(as_cfg_get_int(&cfg, "svc.attached.count", 0), 0, 16);
     int nim_avail = 0;
     if (active_group == 5 && fcitx_st.connected) {
         for (int i = 0; i < fcitx_st.navail; i++) {
@@ -827,7 +898,8 @@ render(as_surface* s) {
             ime_h = 56 + 26 + fcitx_st.nenabled * 40 + 28 + ((nim_avail + 2) / 3) * 34;
     }
     int content_h = 4 + nrows * 48 +
-                    (active_group == 2 ? (nscripts * (26 + 4 * 48)) : 0) +
+                    (active_group == 2 ? (nscripts * (26 + 5 * 48)) : 0) +
+                    (active_group == 7 ? (nsvcs * (32 + 4 * 48)) : 0) +
                     kb_h + ime_h + 12;
     max_scroll = (content_h > view_h) ? (content_h - view_h) : 0;
     scroll_y = clamp_int(scroll_y, 0, max_scroll);
@@ -931,10 +1003,10 @@ render(as_surface* s) {
 
     /* Dynamic Status Script Slots form in Bar & Notify group */
     if (active_group == 2 && nscripts > 0) {
-        static const char* flabels[4] = {"Cmd", "Dir", "Interval (ms)", "Click Cmd"};
-        static const char* fsuffix[4] = {"cmd", "cwd", "interval_ms", "click"};
-        static const char* fplace[4] = {"(click to set cmd, Tab)", "(click to set dir, Tab)",
-                                        "2000", "(optional click cmd, Tab)"};
+        static const char* flabels[5] = {"Cmd", "Dir", "Interval (ms)", "Click Cmd", "Click Refresh"};
+        static const char* fsuffix[5] = {"cmd", "cwd", "interval_ms", "click", "click_interval_ms"};
+        static const char* fplace[5] = {"(click to set cmd, Tab)", "(click to set dir, Tab)",
+                                        "2000", "(optional click cmd, Tab)", "0"};
         for (int si = 0; si < nscripts; si++) {
             if (ry + 22 >= CONTENT_Y && ry <= content_bottom) {
                 char hdr[48];
@@ -943,7 +1015,7 @@ render(as_surface* s) {
                              rx + 4, ry + 4, rw - 8, hdr, NULL, NULL);
             }
             ry += 26;
-            for (int f = 0; f < 4; f++) {
+            for (int f = 0; f < 5; f++) {
                 if (ry + 42 >= CONTENT_Y && ry <= content_bottom) {
                     char key[64];
                     snprintf(key, sizeof(key), "bar.script.%d.%s", si, fsuffix[f]);
@@ -958,8 +1030,128 @@ render(as_surface* s) {
                     as_draw_text(cr, lo, t->font_ui, t->font_md, 0, t->fg_primary,
                                  rx + 12, ry + 12, rw - 240, flabels[f], NULL, NULL);
 
-                    if (dkind == 3) {
-                        const char* cur = as_cfg_get(&cfg, key, "2000");
+                    if (dkind == 3 || dkind == 5) {
+                        const char* raw = as_cfg_get(&cfg, key, dkind == 3 ? "2000" : "0");
+                        char disp_iv[32];
+                        if (dkind == 5 && strcmp(raw, "0") == 0)
+                            snprintf(disp_iv, sizeof(disp_iv), "manual");
+                        else if (dkind == 5)
+                            snprintf(disp_iv, sizeof(disp_iv), "%s ms", raw);
+                        else
+                            snprintf(disp_iv, sizeof(disp_iv), "%s", raw);
+                        as_fill_round_rect(cr, bx, by, bw, bh, 0, t->bg_surface, t->accent, 1.0);
+                        int tw = 0, th = 0;
+                        as_measure_text(lo, t->font_mono, t->font_sm, 1, disp_iv, &tw, &th);
+                        int tx = (tw < bw - 12) ? (bx + (bw - tw) / 2) : (bx + 6);
+                        as_draw_text(cr, lo, t->font_mono, t->font_sm, 1, t->fg_primary,
+                                     tx, by + (bh - th) * 0.5, bw - 12, disp_iv, NULL, NULL);
+                    } else {
+                        int editing = (edit_active && edit_dyn_kind == dkind && edit_slot_idx == si);
+                        const char* val = editing ? edit_buf : as_cfg_get(&cfg, key, "");
+                        char disp[280];
+                        if (editing)
+                            snprintf(disp, sizeof(disp), "%s_", val);
+                        else if (val[0])
+                            snprintf(disp, sizeof(disp), "%s", val);
+                        else
+                            snprintf(disp, sizeof(disp), "%s", fplace[f]);
+
+                        as_rgb brd = editing ? (edit_err ? t->urgent : t->accent) : t->border_strong;
+                        as_rgb bg = editing ? t->bg_canvas : t->bg_surface;
+                        as_rgb fg = (editing || val[0]) ? t->fg_primary : t->fg_muted;
+                        as_fill_round_rect(cr, bx, by, bw, bh, 0, bg, brd, 1.0);
+
+                        int th = 0;
+                        as_measure_text(lo, t->font_mono, t->font_xs, 0, "A", NULL, &th);
+                        as_draw_text_tail(cr, lo, t->font_mono, t->font_xs, 0,
+                                          (editing && edit_err) ? t->urgent : fg,
+                                          bx + 6, by + (bh - th) * 0.5, bw - 12, disp, NULL, NULL);
+                        if (editing && edit_can_complete && edit_path.has_list && edit_path.n > 0) {
+                            hint_x = rx;
+                            hint_y = ry + 42;
+                            hint_w = rw;
+                        }
+                    }
+                    if (nbtns < 512)
+                        btns[nbtns++] = (BtnRect){bx, by, bw, bh, -1, 0, dkind, si, 0};
+                }
+                ry += 48;
+            }
+        }
+    }
+
+    /* Group 7: Attached Services dynamic cards with live dwm-core status & controls */
+    if (active_group == 7 && nsvcs > 0) {
+        static const char* slabels[4] = {"Name", "Cmd", "Stop Cmd", "Delay (ms)"};
+        static const char* ssuffix[4] = {"name", "cmd", "stop_cmd", "delay_ms"};
+        static const char* splace[4] = {"(service name)", "(command to run, Tab)",
+                                        "(optional stop cmd, Tab)", "0"};
+        static const char* act_labels[3] = {"Start", "Stop", "Restart"};
+        for (int si = 0; si < nsvcs; si++) {
+            char defname[32], nkey[64];
+            snprintf(defname, sizeof(defname), "svc%d", si);
+            snprintf(nkey, sizeof(nkey), "svc.attached.%d.name", si);
+            const char* sname = as_cfg_get(&cfg, nkey, defname);
+            if (!sname[0])
+                sname = defname;
+
+            if (ry + 28 >= CONTENT_Y && ry <= content_bottom) {
+                char hdr[96];
+                snprintf(hdr, sizeof(hdr), "Service #%d  %s", si + 1, sname);
+                const char* st = find_svc_state(sname);
+                as_rgb scol = t->fg_muted;
+                if (strncmp(st, "running:", 8) == 0)
+                    scol = t->success;
+                else if (strncmp(st, "exited:", 7) == 0)
+                    scol = t->urgent;
+                else if (strcmp(st, "delayed") == 0 || strcmp(st, "stopping") == 0)
+                    scol = t->warning;
+
+                int hdr_max_w = (rw > 360) ? (rw - 280) : 80;
+                int hw = 0;
+                as_draw_text(cr, lo, t->font_ui, t->font_sm, 1, t->accent,
+                             rx + 4, ry + 8, hdr_max_w, hdr, &hw, NULL);
+                int st_w = (rx + rw - 196) - (rx + 14 + hw);
+                if (st_w > 20) {
+                    as_draw_text(cr, lo, t->font_mono, t->font_xs, 0, scol,
+                                 rx + 14 + hw, ry + 10, st_w, st, NULL, NULL);
+                }
+
+                int abw = 58, abh = 22, agap = 6;
+                int ax = rx + rw - (abw * 3 + agap * 2);
+                int ay = ry + 5;
+                for (int a = 0; a < 3; a++) {
+                    as_rgb brd = (a == 0) ? t->success : ((a == 1) ? t->urgent : t->accent);
+                    as_fill_round_rect(cr, ax, ay, abw, abh, 0, t->bg_surface, brd, 1.0);
+                    int tw = 0, th = 0;
+                    as_measure_text(lo, t->font_ui, t->font_xs, 1, act_labels[a], &tw, &th);
+                    as_draw_text(cr, lo, t->font_ui, t->font_xs, 1, t->fg_primary,
+                                 ax + (abw - tw) * 0.5, ay + (abh - th) * 0.5, 0,
+                                 act_labels[a], NULL, NULL);
+                    if (nbtns < 512)
+                        btns[nbtns++] = (BtnRect){ax, ay, abw, abh, -1, 0, 45 + a, si, 0};
+                    ax += abw + agap;
+                }
+            }
+            ry += 32;
+
+            for (int f = 0; f < 4; f++) {
+                if (ry + 42 >= CONTENT_Y && ry <= content_bottom) {
+                    char key[64];
+                    snprintf(key, sizeof(key), "svc.attached.%d.%s", si, ssuffix[f]);
+                    int bx = rx + rw - 240;
+                    int by = ry + 6;
+                    int bw = 228;
+                    int bh = 30;
+                    int dkind = 41 + f;
+
+                    as_fill_round_rect(cr, rx, ry, rw, 42, 0,
+                                       t->bg_elevated, t->border_subtle, 1.0);
+                    as_draw_text(cr, lo, t->font_ui, t->font_md, 0, t->fg_primary,
+                                 rx + 12, ry + 12, rw - 240, slabels[f], NULL, NULL);
+
+                    if (dkind == 44) {
+                        const char* cur = as_cfg_get(&cfg, key, "0");
                         as_fill_round_rect(cr, bx, by, bw, bh, 0, t->bg_surface, t->accent, 1.0);
                         int tw = 0, th = 0;
                         as_measure_text(lo, t->font_mono, t->font_sm, 1, cur, &tw, &th);
@@ -975,7 +1167,7 @@ render(as_surface* s) {
                         else if (val[0])
                             snprintf(disp, sizeof(disp), "%s", val);
                         else
-                            snprintf(disp, sizeof(disp), "%s", fplace[f]);
+                            snprintf(disp, sizeof(disp), "%s", splace[f]);
 
                         as_rgb brd = editing ? (edit_err ? t->urgent : t->accent) : t->border_strong;
                         as_rgb bg = editing ? t->bg_canvas : t->bg_surface;
@@ -1251,7 +1443,7 @@ handle_click(Display* dpy, Window win, int x, int y) {
     if (x < SIDEBAR_W) {
         if (y < SIDEBAR_Y || y > side_bottom)
             return;
-        for (int g = 0; g < 7; g++) {
+        for (int g = 0; g < NUM_GROUPS; g++) {
             int gy = SIDEBAR_Y + g * 44 - side_scroll_y;
             if (y >= gy && y <= gy + 36) {
                 kb_cancel_record(dpy);
@@ -1262,6 +1454,8 @@ handle_click(Display* dpy, Window win, int x, int y) {
                 clear_edit_cands();
                 if (g == 5)
                     fcitx_dbus_load(&fcitx_st);
+                else if (g == 7)
+                    refresh_svc_status();
                 return;
             }
         }
@@ -1345,13 +1539,61 @@ handle_click(Display* dpy, Window win, int x, int y) {
             fcitx_dbus_load(&fcitx_st);
             return;
         }
-        if (b->dyn_kind > 0) {
-            static const char* fsuffix[4] = {"cmd", "cwd", "interval_ms", "click"};
+        if (b->dyn_kind >= 45 && b->dyn_kind <= 47) {
+            static const char* verbs[3] = {"start", "stop", "restart"};
+            char defname[32], nkey[64], cmd[160];
+            snprintf(defname, sizeof(defname), "svc%d", b->slot_idx);
+            snprintf(nkey, sizeof(nkey), "svc.attached.%d.name", b->slot_idx);
+            const char* sname = as_cfg_get(&cfg, nkey, defname);
+            if (!sname[0])
+                sname = defname;
+            snprintf(cmd, sizeof(cmd), "svc %s %s", verbs[b->dyn_kind - 45], sname);
+            send_sock_cmd(AS_SOCK_CORE, cmd);
+            refresh_svc_status();
+            return;
+        }
+        if (b->dyn_kind >= 41 && b->dyn_kind <= 44) {
+            static const char* ssuffix[4] = {"name", "cmd", "stop_cmd", "delay_ms"};
+            char key[64];
+            snprintf(key, sizeof(key), "svc.attached.%d.%s", b->slot_idx, ssuffix[b->dyn_kind - 41]);
+            if (b->dyn_kind == 44) {
+                static const char* tiers[6] = {"0", "500", "1000", "2000", "5000", "10000"};
+                const char* cur = as_cfg_get(&cfg, key, "0");
+                int next = 0;
+                for (int k = 0; k < 6; k++) {
+                    if (strcmp(cur, tiers[k]) == 0) {
+                        next = (k + 1) % 6;
+                        break;
+                    }
+                }
+                edit_active = 0;
+                edit_err = 0;
+                clear_edit_cands();
+                apply_setting(key, tiers[next]);
+                refresh_svc_status();
+                return;
+            }
+            edit_active = 1;
+            edit_dyn_kind = b->dyn_kind;
+            edit_slot_idx = b->slot_idx;
+            edit_can_complete = (b->dyn_kind != 41);
+            edit_validate_path = 0;
+            edit_token_mode = (b->dyn_kind != 41);
+            edit_err = 0;
+            clear_edit_cands();
+            snprintf(edit_key, sizeof(edit_key), "%s", key);
+            snprintf(edit_buf, sizeof(edit_buf), "%s", as_cfg_get(&cfg, key, ""));
+            return;
+        }
+        if (b->dyn_kind >= 1 && b->dyn_kind <= 5) {
+            static const char* fsuffix[5] = {"cmd", "cwd", "interval_ms", "click", "click_interval_ms"};
             char key[64];
             snprintf(key, sizeof(key), "bar.script.%d.%s", b->slot_idx, fsuffix[b->dyn_kind - 1]);
-            if (b->dyn_kind == 3) {
-                static const char* tiers[6] = {"500", "1000", "2000", "3000", "4000", "5000"};
-                const char* cur = as_cfg_get(&cfg, key, "2000");
+            if (b->dyn_kind == 3 || b->dyn_kind == 5) {
+                static const char* tiers_cmd[6] = {"500", "1000", "2000", "3000", "4000", "5000"};
+                static const char* tiers_clk[6] = {"0", "1000", "2000", "5000", "10000", "30000"};
+                const char* const* tiers = (b->dyn_kind == 3) ? tiers_cmd : tiers_clk;
+                const char* cur = as_cfg_get(&cfg, key, b->dyn_kind == 3 ? "2000" : "0");
                 int next = 0;
                 for (int k = 0; k < 6; k++) {
                     if (strcmp(cur, tiers[k]) == 0) {
@@ -1399,6 +1641,8 @@ handle_click(Display* dpy, Window win, int x, int y) {
                 send_sock_cmd(AS_SOCK_CORE, "cfg reload");
             else if (strcmp(it->cfg_key, "__clear_clip__") == 0)
                 send_sock_cmd(AS_SOCK_CLIP, "CLEAR");
+            else if (strcmp(it->cfg_key, "__svc_refresh__") == 0)
+                refresh_svc_status();
             return;
         }
         if (it->kind == CtrlCursorTheme && ncursor_themes > 0) {
@@ -1435,6 +1679,8 @@ handle_click(Display* dpy, Window win, int x, int y) {
             if (strcmp(it->cfg_key, "ime.page_size") == 0 && fcitx_st.connected) {
                 fcitx_dbus_set_global(v, NULL, NULL);
                 fcitx_dbus_load(&fcitx_st);
+            } else if (strcmp(it->cfg_key, "svc.attached.count") == 0) {
+                refresh_svc_status();
             }
             return;
         }
@@ -1598,6 +1844,8 @@ int main(int argc, char* argv[]) {
                 } else if (ks == XK_Return || ks == XK_KP_Enter) {
                     if (!edit_validate_path || path_exists_expanded(edit_buf)) {
                         apply_setting(edit_key, edit_buf);
+                        if (strncmp(edit_key, "svc.attached.", 13) == 0)
+                            refresh_svc_status();
                         edit_active = 0;
                         edit_err = 0;
                         clear_edit_cands();
@@ -1638,6 +1886,7 @@ int main(int argc, char* argv[]) {
                     clear_edit_cands();
                 } else if (n > 0 && (unsigned char) kbuf[0] >= 0x20 &&
                            (unsigned char) kbuf[0] < 0x7f &&
+                           !(edit_dyn_kind == 41 && kbuf[0] == ' ') &&
                            len + (size_t) n < sizeof(edit_buf) - 1) {
                     memcpy(edit_buf + len, kbuf, (size_t) n);
                     edit_buf[len + (size_t) n] = '\0';

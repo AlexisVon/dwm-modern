@@ -41,7 +41,8 @@ BIN_CLIP     = $(BIN_DIR)/dwm-clip
 SHELL_SRC    = src/shell/main.c src/shell/wallpaper.c src/shell/bar.c \
                src/shell/tray.c src/shell/notify.c src/shell/ime.c \
                src/shell/menu.c src/shell/sysmon.c src/shell/page.c \
-               src/shell/calendar.c src/shell/reminder.c src/shell/switcher.c
+               src/shell/calendar.c src/shell/reminder.c src/shell/switcher.c \
+               src/shell/script_popup.c
 SHELL_OBJ    = $(patsubst src/%.c,$(OBJ_DIR)/%.o,$(SHELL_SRC))
 BIN_SHELL    = $(BIN_DIR)/dwm-shell
 

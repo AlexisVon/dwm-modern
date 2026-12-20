@@ -68,7 +68,6 @@ typedef struct {
     int dirty_notify;
     int dirty_ime;
     int dirty_menu;
-    int dirty_sysmon;
     int dirty_page;
     int dirty_switcher;
 } AshellCtx;
@@ -114,9 +113,6 @@ int tray_width(void);
 void notify_init(AshellCtx* ctx);
 void notify_reload(AshellCtx* ctx);
 void notify_set_locked(AshellCtx* ctx, int locked);
-void notify_open_center(AshellCtx* ctx, int modal);
-void notify_close_center(AshellCtx* ctx);
-void notify_toggle_center(AshellCtx* ctx);
 int notify_unread_count(void);
 int notify_dnd(void);
 void notify_handle_xevent(AshellCtx* ctx, XEvent* ev);
@@ -136,24 +132,13 @@ void ime_destroy(AshellCtx* ctx);
 
 /* sysmon.c */
 void sysmon_init(AshellCtx* ctx);
-void sysmon_open(AshellCtx* ctx, int modal);
-void sysmon_toggle(AshellCtx* ctx);
-void sysmon_close(AshellCtx* ctx);
-void sysmon_tick(AshellCtx* ctx, uint64_t now);
-void sysmon_handle_xevent(AshellCtx* ctx, XEvent* ev);
-void sysmon_render(AshellCtx* ctx);
-void sysmon_destroy(AshellCtx* ctx);
 
 /* calendar.c */
 void calendar_init(AshellCtx* ctx);
 void calendar_reload(AshellCtx* ctx);
-void calendar_toggle(AshellCtx* ctx);
-void calendar_close(AshellCtx* ctx);
 
 /* reminder.c */
 void reminder_init(AshellCtx* ctx);
-void reminder_toggle(AshellCtx* ctx);
-void reminder_close(AshellCtx* ctx);
 void reminder_tick(AshellCtx* ctx, uint64_t now);
 int reminder_next_timeout_ms(uint64_t now);
 int reminder_active_count(void);
@@ -166,6 +151,16 @@ void switcher_set_target(AshellCtx* ctx, int target);
 void switcher_handle_event(AshellCtx* ctx, XEvent* ev);
 void switcher_render(AshellCtx* ctx);
 void switcher_destroy(AshellCtx* ctx);
+
+/* script_popup.c */
+void script_popup_init(AshellCtx* ctx);
+void script_popup_toggle(AshellCtx* ctx, int slot_idx, const char* title,
+                         const char* cmd, const char* cwd, int click_interval_ms);
+int script_popup_fd(void);
+void script_popup_on_readable(AshellCtx* ctx);
+void script_popup_tick(AshellCtx* ctx, uint64_t now);
+int script_popup_next_timeout_ms(uint64_t now);
+void script_popup_destroy(AshellCtx* ctx);
 
 /* menu.c */
 void menu_on_worker_ready(AshellCtx* ctx);

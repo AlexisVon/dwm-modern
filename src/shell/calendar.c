@@ -74,10 +74,6 @@ cal_on_tick(AshellCtx* ctx, uint64_t now) {
 
 static void
 cal_on_click(AshellCtx* ctx, int x, int y, unsigned int btn) {
-    if (btn == Button3) {
-        page_close(ctx);
-        return;
-    }
     if (btn == Button4) {
         step_month(-1);
         page_mark_dirty(ctx);
@@ -200,7 +196,6 @@ static const ShellPageDef cal_page_def = {
     .title = "Calendar",
     .w = CAL_W,
     .h = CAL_H,
-    .auto_close_leave = 1,
     .on_open = cal_on_open,
     .on_close = NULL,
     .on_render = cal_on_render,
@@ -220,13 +215,4 @@ void calendar_reload(AshellCtx* ctx) {
     week_start_sunday = (strcmp(ws, "sunday") == 0);
     if (page_is_open("calendar"))
         page_mark_dirty(ctx);
-}
-
-void calendar_toggle(AshellCtx* ctx) {
-    page_toggle(ctx, "calendar");
-}
-
-void calendar_close(AshellCtx* ctx) {
-    if (page_is_open("calendar"))
-        page_close(ctx);
 }

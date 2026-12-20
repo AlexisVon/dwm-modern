@@ -223,7 +223,6 @@ static const ShellPageDef rem_page_def = {
     .title = "Reminder",
     .w = REM_W,
     .h = REM_H,
-    .auto_close_leave = 0,
     .on_open = rem_on_open,
     .on_close = NULL,
     .on_render = rem_on_render,
@@ -236,15 +235,6 @@ void reminder_init(AshellCtx* ctx) {
     (void) ctx;
     memset(items, 0, sizeof(items));
     page_register(&rem_page_def);
-}
-
-void reminder_toggle(AshellCtx* ctx) {
-    page_toggle(ctx, "reminder");
-}
-
-void reminder_close(AshellCtx* ctx) {
-    if (page_is_open("reminder"))
-        page_close(ctx);
 }
 
 void reminder_tick(AshellCtx* ctx, uint64_t now) {

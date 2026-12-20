@@ -1,6 +1,7 @@
 /* dwm-shell/switcher.c - Centered 0-Alpha Alt+Tab tag switcher HUD.
  * Rendered from core-driven events; keyboard is owned by dwm-core during switching. */
 #include "shell/shell.h"
+#include "shell/page.h"
 #include "common/util.h"
 #include "ui/surface.h"
 
@@ -44,6 +45,8 @@ void switcher_close(AshellCtx* ctx) {
 void switcher_show(AshellCtx* ctx, int target, int empty_idx, const int* order, int norder) {
     if (ctx->locked || sw_win == None || norder <= 0)
         return;
+    page_close(ctx);
+    menu_close(ctx);
     if (norder > AS_MAX_TAGS + 1)
         norder = AS_MAX_TAGS + 1;
     shell_wm_snapshot(ctx, &sw_state);

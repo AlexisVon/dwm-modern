@@ -2,6 +2,7 @@
  * multi-instance async exec:<name> plugins, crisp Cairo vector icons, and scrollable F/M tabs
  * supporting focus, minimize/hide, and close. */
 #include "shell/shell.h"
+#include "shell/page.h"
 #include "common/ipc.h"
 #include "common/util.h"
 #include "ui/surface.h"
@@ -112,6 +113,7 @@ typedef struct {
     char cmd[256];
     char cwd[256];
     char click_cmd[256];
+    int click_interval_ms;
     int interval_ms;
     int fd;
     pid_t pgid;
@@ -263,8 +265,12 @@ parse_wm_state(AshellCtx* ctx) {
     long v = 0;
     if (find_json_int(json, "tagcount", &v) && v >= 1 && v <= AS_MAX_TAGS)
         wm_tagcount = (int) v;
-    if (find_json_int(json, "active_tag_mask", &v))
+    unsigned int prev_mask = wm_active_mask;
+    if (find_json_int(json, "active_tag_mask", &v)) {
         wm_active_mask = (unsigned int) v;
+        if (wm_active_mask != prev_mask && page_is_any_open())
+            page_close(ctx);
+    }
 
     const char* mons_p = strstr(json, "\"monitors\":[");
     if (mons_p) {
@@ -477,6 +483,15 @@ load_scripts_cfg(const AshellCtx* ctx) {
         snprintf(s->cwd, sizeof(s->cwd), "%s", as_cfg_get(&ctx->cfg, k, ""));
         snprintf(k, sizeof(k), "bar.script.%d.click", i);
         snprintf(s->click_cmd, sizeof(s->click_cmd), "%s", as_cfg_get(&ctx->cfg, k, ""));
+        snprintf(k, sizeof(k), "bar.script.%d.click_interval_ms", i);
+        int civ = as_cfg_get_int(&ctx->cfg, k, 0);
+        if (civ > 0) {
+            if (civ < 500) civ = 500;
+            if (civ > 60000) civ = 60000;
+        } else {
+            civ = 0;
+        }
+        s->click_interval_ms = civ;
         snprintf(k, sizeof(k), "bar.script.%d.interval_ms", i);
         int iv = as_cfg_get_int(&ctx->cfg, k, 2000);
         if (iv < 500) iv = 500;
@@ -1780,6 +1795,8 @@ int bar_handle_xevent(AshellCtx* ctx, XEvent* ev) {
         unsigned int btn = ev->xbutton.button;
 
         if (btn == Button4 || btn == Button5) {
+            if (page_is_any_open())
+                page_close(ctx);
             if (x >= tab_area_x0 && x <= tab_area_x1) {
                 tab_scroll += (btn == Button4) ? -1 : 1;
                 if (tab_scroll < 0) tab_scroll = 0;
@@ -1791,6 +1808,11 @@ int bar_handle_xevent(AshellCtx* ctx, XEvent* ev) {
         for (int i = 0; i < nhitboxes; i++) {
             Hitbox* hb = &hitboxes[i];
             if (x >= hb->x && x < hb->x + hb->w && y >= hb->y && y < hb->y + hb->h) {
+                if (page_is_any_open() && hb->kind != HitLogo && hb->kind != HitQuickClip &&
+                    hb->kind != HitQuickNotify && hb->kind != HitQuickSysmon &&
+                    hb->kind != HitQuickReminder && hb->kind != HitClock && hb->kind != HitScript) {
+                    page_close(ctx);
+                }
                 char cmd[64];
                 switch (hb->kind) {
                 case HitLogo:
@@ -1854,19 +1876,19 @@ int bar_handle_xevent(AshellCtx* ctx, XEvent* ev) {
                     shell_send_core("action shot");
                     break;
                 case HitQuickNotify:
-                    notify_toggle_center(ctx);
+                    page_toggle(ctx, "notify");
                     break;
                 case HitQuickLock:
                     shell_send_core("action lock");
                     break;
                 case HitQuickSysmon:
-                    sysmon_toggle(ctx);
+                    page_toggle(ctx, "sysmon");
                     break;
                 case HitQuickReminder:
-                    reminder_toggle(ctx);
+                    page_toggle(ctx, "reminder");
                     break;
                 case HitClock:
-                    calendar_toggle(ctx);
+                    page_toggle(ctx, "calendar");
                     break;
                 case HitIme:
                     spawn_cmd_detached("fcitx5-remote -t");
@@ -1876,13 +1898,33 @@ int bar_handle_xevent(AshellCtx* ctx, XEvent* ev) {
                         spawn_cmd_detached(plugins[hb->arg].click_cmd);
                     break;
                 case HitScript:
-                    if ((int) hb->arg < nscripts)
-                        spawn_cmd_detached_cwd(scripts[hb->arg].click_cmd, scripts[hb->arg].cwd);
+                    if ((int) hb->arg < nscripts) {
+                        ScriptSlot* s = &scripts[hb->arg];
+                        char title[96] = "Script";
+                        const char* p = s->cmd;
+                        while (*p && isspace((unsigned char) *p)) p++;
+                        const char* end = p;
+                        while (*end && !isspace((unsigned char) *end)) end++;
+                        if (end > p) {
+                            const char* base = end;
+                            while (base > p && base[-1] != '/') base--;
+                            size_t len = (size_t) (end - base);
+                            if (len >= sizeof(title)) len = sizeof(title) - 1;
+                            if (len > 0) {
+                                memcpy(title, base, len);
+                                title[len] = '\0';
+                            }
+                        }
+                        script_popup_toggle(ctx, (int) hb->arg, title,
+                                            s->click_cmd, s->cwd, s->click_interval_ms);
+                    }
                     break;
                 }
                 return 1;
             }
         }
+        if (page_is_any_open())
+            page_close(ctx);
         return 1;
     }
     return 0;

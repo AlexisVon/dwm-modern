@@ -11,13 +11,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/statvfs.h>
-#include <unistd.h>
 
 #include <X11/keysym.h>
 
 #define SYSMON_W 320
 #define SYSMON_MAX_H 400
-#define SYSMON_HDR_H 28
 #define MAX_HIST 60
 #define MAX_DISKS 24
 
@@ -29,14 +27,9 @@ typedef struct {
     int pct;
 } DiskEntry;
 
-static Window sm_win = None;
-static Window sm_prev_focus = None;
-static as_surface sm_surf;
-static int sm_open = 0;
-static int sm_modal = 0;
-static int sm_entered = 0;
 static int sm_scroll = 0;
 static int sm_content_h = 0;
+static int sm_view_h = SYSMON_MAX_H - PAGE_HDR_H;
 static uint64_t sm_last_ms = 0;
 
 /* Live telemetry (reset to zero every time popup opens) */
@@ -225,188 +218,6 @@ compute_content_height(void) {
     return 84 + 84 + 44 + 20 + (ndisks > 0 ? ndisks * 34 : 24) + 12;
 }
 
-void sysmon_init(AshellCtx* ctx) {
-    XSetWindowAttributes swa;
-    swa.override_redirect = True;
-    swa.background_pixel = ctx->theme.bg_elevated.pixel;
-    swa.event_mask = ExposureMask | ButtonPressMask | KeyPressMask |
-                     EnterWindowMask | LeaveWindowMask | FocusChangeMask;
-    ShellMonRect mr = shell_get_active_monitor_rect(ctx);
-    sm_win = XCreateWindow(ctx->dpy, ctx->root,
-                           mr.x + mr.w - SYSMON_W, mr.y + bar_height(),
-                           SYSMON_W, SYSMON_MAX_H, 0,
-                           CopyFromParent, InputOutput, CopyFromParent,
-                           CWOverrideRedirect | CWBackPixel | CWEventMask, &swa);
-    as_surface_init(&sm_surf, ctx->dpy, ctx->screen, sm_win, SYSMON_W, SYSMON_MAX_H);
-}
-
-void sysmon_open(AshellCtx* ctx, int modal) {
-    if (ctx->locked || sm_win == None)
-        return;
-    if (sm_open) {
-        sysmon_close(ctx);
-        return;
-    }
-
-    menu_close(ctx);
-    notify_close_center(ctx);
-    page_close(ctx);
-    reset_collection();
-    sample_all();
-    sm_open = 1;
-    sm_modal = modal ? 1 : 0;
-    sm_entered = 0;
-    sm_last_ms = as_now_ms();
-    sm_content_h = compute_content_height();
-    int win_h = SYSMON_HDR_H + sm_content_h;
-    if (win_h > SYSMON_MAX_H) win_h = SYSMON_MAX_H;
-
-    ShellMonRect mr = shell_get_active_monitor_rect(ctx);
-    int bar_bot = (strcmp(as_cfg_get(&ctx->cfg, "bar.position", "top"), "bottom") == 0);
-    int x = mr.x + mr.w - SYSMON_W;
-    if (x < mr.x) x = mr.x;
-    int y = bar_bot ? (mr.y + mr.h - bar_height() - win_h) : (mr.y + bar_height());
-    XMoveResizeWindow(ctx->dpy, sm_win, x, y, SYSMON_W, (unsigned int) win_h);
-    as_surface_resize(&sm_surf, SYSMON_W, win_h);
-    sm_prev_focus = shell_save_focus(ctx->dpy);
-    XMapRaised(ctx->dpy, sm_win);
-    XSync(ctx->dpy, False);
-
-    if (sm_modal) {
-        for (int i = 0; i < 50; i++) {
-            if (XGrabKeyboard(ctx->dpy, sm_win, True, GrabModeAsync, GrabModeAsync, CurrentTime) == GrabSuccess)
-                break;
-            usleep(10000);
-        }
-        XSetInputFocus(ctx->dpy, sm_win, RevertToPointerRoot, CurrentTime);
-        for (int i = 0; i < 20; i++) {
-            if (XGrabPointer(ctx->dpy, sm_win, False, ButtonPressMask,
-                             GrabModeAsync, GrabModeAsync, None, None, CurrentTime) == GrabSuccess)
-                break;
-            usleep(5000);
-        }
-    } else {
-        XSetInputFocus(ctx->dpy, sm_win, RevertToPointerRoot, CurrentTime);
-    }
-    ctx->dirty_sysmon = 1;
-}
-
-void sysmon_toggle(AshellCtx* ctx) {
-    if (sm_open)
-        sysmon_close(ctx);
-    else
-        sysmon_open(ctx, 0);
-}
-
-void sysmon_close(AshellCtx* ctx) {
-    if (!sm_open)
-        return;
-    if (sm_modal) {
-        XUngrabPointer(ctx->dpy, CurrentTime);
-        XUngrabKeyboard(ctx->dpy, CurrentTime);
-    }
-    sm_open = 0;
-    sm_modal = 0;
-    sm_entered = 0;
-    XUnmapWindow(ctx->dpy, sm_win);
-    shell_restore_focus(ctx->dpy, sm_prev_focus);
-    sm_prev_focus = None;
-    XFlush(ctx->dpy);
-    reset_collection();
-}
-
-void sysmon_tick(AshellCtx* ctx, uint64_t now) {
-    if (!sm_open)
-        return;
-    if (now - sm_last_ms >= 1000) {
-        sm_last_ms = now;
-        sample_all();
-        sm_content_h = compute_content_height();
-        ctx->dirty_sysmon = 1;
-    }
-}
-
-void sysmon_handle_xevent(AshellCtx* ctx, XEvent* ev) {
-    if (!sm_open)
-        return;
-    if (ev->type == Expose && ev->xexpose.window == sm_win) {
-        if (ev->xexpose.count == 0)
-            ctx->dirty_sysmon = 1;
-        return;
-    }
-    if (!sm_modal) {
-        if (ev->type == EnterNotify && ev->xcrossing.window == sm_win) {
-            sm_entered = 1;
-            return;
-        }
-        if (ev->type == LeaveNotify && ev->xcrossing.window == sm_win) {
-            if (sm_entered && ev->xcrossing.mode == NotifyNormal &&
-                ev->xcrossing.detail != NotifyInferior)
-                sysmon_close(ctx);
-            return;
-        }
-        if (ev->type == FocusOut && ev->xfocus.window == sm_win) {
-            if (ev->xfocus.mode == NotifyNormal)
-                sysmon_close(ctx);
-            return;
-        }
-    }
-    if (ev->type == KeyPress) {
-        KeySym ks = XLookupKeysym(&ev->xkey, 0);
-        int view_h = sm_surf.h - SYSMON_HDR_H;
-        int max_scroll = sm_content_h > view_h ? (sm_content_h - view_h) : 0;
-        if (ks == XK_Escape) {
-            sysmon_close(ctx);
-            return;
-        }
-        if (ks == XK_Up || ks == XK_k) {
-            sm_scroll -= 24;
-            if (sm_scroll < 0) sm_scroll = 0;
-            ctx->dirty_sysmon = 1;
-            return;
-        }
-        if (ks == XK_Down || ks == XK_j) {
-            sm_scroll += 24;
-            if (sm_scroll > max_scroll) sm_scroll = max_scroll;
-            ctx->dirty_sysmon = 1;
-            return;
-        }
-        return;
-    }
-    if (ev->type == ButtonPress) {
-        if (ev->xbutton.window != sm_win) {
-            sysmon_close(ctx);
-            return;
-        }
-        int x = ev->xbutton.x;
-        int y = ev->xbutton.y;
-        unsigned int btn = ev->xbutton.button;
-        if (x < 0 || y < 0 || x >= sm_surf.w || y >= sm_surf.h) {
-            sysmon_close(ctx);
-            return;
-        }
-        int view_h = sm_surf.h - SYSMON_HDR_H;
-        int max_scroll = sm_content_h > view_h ? (sm_content_h - view_h) : 0;
-
-        if (btn == Button4) {
-            sm_scroll -= 24;
-            if (sm_scroll < 0) sm_scroll = 0;
-            ctx->dirty_sysmon = 1;
-            return;
-        }
-        if (btn == Button5) {
-            sm_scroll += 24;
-            if (sm_scroll > max_scroll) sm_scroll = max_scroll;
-            ctx->dirty_sysmon = 1;
-            return;
-        }
-        if (btn == Button3) {
-            sysmon_close(ctx);
-            return;
-        }
-    }
-}
-
 static void
 draw_bar_progress(cairo_t* cr, int x, int y, int w, int h, int pct,
                   as_rgb fill_col, const as_theme* t) {
@@ -419,42 +230,101 @@ draw_bar_progress(cairo_t* cr, int x, int y, int w, int h, int pct,
     }
 }
 
-void sysmon_render(AshellCtx* ctx) {
-    ctx->dirty_sysmon = 0;
-    if (!sm_open || sm_win == None)
-        return;
+static void sm_on_open(AshellCtx* ctx);
+static void sm_on_close(AshellCtx* ctx);
+static void sm_on_tick(AshellCtx* ctx, uint64_t now);
+static void sm_on_click(AshellCtx* ctx, int x, int y, unsigned int btn);
+static void sm_on_key(AshellCtx* ctx, XKeyEvent* kev);
+static void sm_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
+                         int ox, int oy, int w, int h);
 
-    cairo_t* cr = sm_surf.cr;
-    PangoLayout* lo = sm_surf.layout;
+static ShellPageDef sm_page_def = {
+    .id = "sysmon",
+    .title = "System Status",
+    .w = SYSMON_W,
+    .h = SYSMON_MAX_H - PAGE_HDR_H,
+    .on_open = sm_on_open,
+    .on_close = sm_on_close,
+    .on_render_header = NULL,
+    .on_header_click = NULL,
+    .on_render = sm_on_render,
+    .on_click = sm_on_click,
+    .on_key = sm_on_key,
+    .on_tick = sm_on_tick,
+};
+
+static void
+sm_on_open(AshellCtx* ctx) {
+    (void) ctx;
+    reset_collection();
+    sample_all();
+    sm_last_ms = as_now_ms();
+    sm_content_h = compute_content_height();
+    int body_h = sm_content_h;
+    int max_body = SYSMON_MAX_H - PAGE_HDR_H;
+    if (body_h > max_body)
+        body_h = max_body;
+    sm_page_def.h = body_h;
+    sm_view_h = body_h;
+}
+
+static void
+sm_on_close(AshellCtx* ctx) {
+    (void) ctx;
+    reset_collection();
+}
+
+static void
+sm_on_tick(AshellCtx* ctx, uint64_t now) {
+    if (now - sm_last_ms >= 1000) {
+        sm_last_ms = now;
+        sample_all();
+        sm_content_h = compute_content_height();
+        page_mark_dirty(ctx);
+    }
+}
+
+static void
+sm_on_key(AshellCtx* ctx, XKeyEvent* kev) {
+    KeySym ks = XLookupKeysym(kev, 0);
+    int max_scroll = sm_content_h > sm_view_h ? (sm_content_h - sm_view_h) : 0;
+    if (ks == XK_Up || ks == XK_k) {
+        sm_scroll -= 24;
+        if (sm_scroll < 0) sm_scroll = 0;
+        page_mark_dirty(ctx);
+    } else if (ks == XK_Down || ks == XK_j) {
+        sm_scroll += 24;
+        if (sm_scroll > max_scroll) sm_scroll = max_scroll;
+        page_mark_dirty(ctx);
+    }
+}
+
+static void
+sm_on_click(AshellCtx* ctx, int x, int y, unsigned int btn) {
+    (void) x;
+    (void) y;
+    int max_scroll = sm_content_h > sm_view_h ? (sm_content_h - sm_view_h) : 0;
+    if (btn == Button4) {
+        sm_scroll -= 24;
+        if (sm_scroll < 0) sm_scroll = 0;
+        page_mark_dirty(ctx);
+    } else if (btn == Button5) {
+        sm_scroll += 24;
+        if (sm_scroll > max_scroll) sm_scroll = max_scroll;
+        page_mark_dirty(ctx);
+    }
+}
+
+static void
+sm_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
+             int ox, int oy, int w, int h) {
     const as_theme* t = &ctx->theme;
-    int w = sm_surf.w;
-    int h = sm_surf.h;
+    int view_h = h - 2;
+    sm_view_h = view_h;
 
-    as_fill_round_rect(cr, 0, 0, w, h, 0, t->bg_elevated, t->border_strong, 1.0);
-
-    /* Header */
-    as_cairo_set_rgb(cr, t->bg_bar);
-    cairo_rectangle(cr, 1, 1, w - 2, SYSMON_HDR_H - 1);
-    cairo_fill(cr);
-    as_cairo_set_rgb(cr, t->border_subtle);
-    cairo_set_line_width(cr, 1.0);
-    cairo_move_to(cr, 1, SYSMON_HDR_H - 0.5);
-    cairo_line_to(cr, w - 1, SYSMON_HDR_H - 0.5);
-    cairo_stroke(cr);
-
-    as_draw_icon(cr, AS_ICON_MONITOR, 8, 7, 14, t->brand);
-    as_draw_text(cr, lo, t->font_ui, t->font_sm, 1, t->fg_primary,
-                 26, 6, 180, "System Status", NULL, NULL);
-
-    /* Clip scrollable content area */
-    int view_h = h - SYSMON_HDR_H - 2;
-    cairo_save(cr);
-    cairo_rectangle(cr, 1, SYSMON_HDR_H, w - 2, view_h);
-    cairo_clip(cr);
-
-    int pad = 10;
-    int cw = w - pad * 2 - 4;
-    int y = SYSMON_HDR_H + 8 - sm_scroll;
+    int pad = ox + 10;
+    int cw = w - 24;
+    int y = oy + 8 - sm_scroll;
 
     /* 1. CPU Graph */
     char lbl[96];
@@ -547,27 +417,19 @@ void sysmon_render(AshellCtx* ctx) {
         y += 19;
     }
 
-    cairo_restore(cr);
-
     /* Thin right-edge scrollbar when content exceeds vertical limit */
     if (sm_content_h > view_h) {
         int sb_h = (view_h * view_h) / sm_content_h;
         if (sb_h < 20) sb_h = 20;
         int max_s = sm_content_h - view_h;
-        int sb_y = SYSMON_HDR_H + ((view_h - sb_h) * sm_scroll) / (max_s > 0 ? max_s : 1);
+        int sb_y = oy + ((view_h - sb_h) * sm_scroll) / (max_s > 0 ? max_s : 1);
         as_cairo_set_rgb(cr, t->accent);
-        cairo_rectangle(cr, w - 4, sb_y, 2, sb_h);
+        cairo_rectangle(cr, ox + w - 4, sb_y, 2, sb_h);
         cairo_fill(cr);
     }
-
-    as_surface_present(&sm_surf);
 }
 
-void sysmon_destroy(AshellCtx* ctx) {
-    sysmon_close(ctx);
-    as_surface_destroy(&sm_surf);
-    if (sm_win != None) {
-        XDestroyWindow(ctx->dpy, sm_win);
-        sm_win = None;
-    }
+void sysmon_init(AshellCtx* ctx) {
+    (void) ctx;
+    page_register(&sm_page_def);
 }

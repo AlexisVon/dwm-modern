@@ -840,10 +840,9 @@ void menu_open(AshellCtx* ctx, const char* mode) {
     if (ctx->locked)
         return;
 
-    /* Dismiss other floating drawers before opening menu */
-    sysmon_close(ctx);
-    notify_close_center(ctx);
+    /* Dismiss other floating overlays before opening menu */
     page_close(ctx);
+    switcher_close(ctx);
 
     /* Clicking logo while already open toggles menu closed */
     if (menu_mapped && mode && strcmp(mode, "apps") == 0 && cur_mode == MenuApps) {

@@ -79,7 +79,9 @@ Layer 1: dwm-core  （常驻 — 单线程无头会话核心中枢，零 GUI 依
 - **`bar.c`（顶栏与自适应 Tab）**：
   - 左侧：定稿 3c1 极简菱形系统图标（弹出锁屏/重载/设置/退出菜单）、动态桌面胶囊、当前桌面 `T/M/F` 模式标；
   - 中部：`T` 模式极简应用标 + 标题；`M`/`F` 模式自动展开可点击窗口 Tab 条（左键聚焦、中键关闭、滚轮切换；策略可配）；
-  - 右侧：全量可配置状态模块流（内置 Caps/Num、网速、多路径磁盘、CPU/RAM/时间 + 外部 `exec` 块：非阻塞管道 + 独立进程组 + 3s 超时 `SIGKILL` + 空输出自动隐藏）、输入法指示、剪贴板/截图/锁屏快捷按钮、托盘区、时钟与下拉控制面板。
+  - 右侧：全量可配置状态模块流（内置 Caps/Num、网速、多路径磁盘、CPU/RAM/时间 + 外部 `exec` 块：非阻塞管道 + 独立进程组 + 3s 超时 `SIGKILL` + 空输出自动隐藏 + 脚本槽位 `bar.script.<n>.cmd` 与 `bar.script.<n>.click` / `click_interval_ms` Protocol A 弹窗信道）、输入法指示、剪贴板/截图/锁屏快捷按钮、托盘区、时钟与下拉控制面板。
+- **`page.c`（统一 0-Alpha 单宿主顶栏抽屉）**：
+  - 统一承载 `sysmon`、`notify` 通知中心（含 Reminders 入口）、`calendar`、`reminder`、`script_popup` 5 个顶栏抽屉，共享单一 X11 窗口、无关闭按钮 `bg_bar` 标题栏、`1px border_strong` 描边、`0px` 紧贴顶栏锚定与统一退出契约（点击界外、`Esc`、右键、`FocusOut`、切换桌面或打开其他浮层）。
 - **`tray.c`（安全隔离托盘）**：
   - XEmbed 侧获取 `_NET_SYSTEM_TRAY_S0` 时显式将 `_NET_SYSTEM_TRAY_VISUAL` 设为 24-bit TrueColor Visual ID，禁用 `ParentRelative`，嵌入期间安装局部 `XSetErrorHandler` 捕获 `BadMatch`/`BadWindow` 丢弃坏图标（绝不拖崩 `dwm-shell`）；
   - SNI 侧先初始化 `StatusNotifierHost` 再对外注册 `org.kde.StatusNotifierWatcher`，保证 `IsStatusNotifierHostRegistered` 恒真，消除 Qt 客户端丢图标竞态。
@@ -97,14 +99,15 @@ Layer 1: dwm-core  （常驻 — 单线程无头会话核心中枢，零 GUI 依
 - **`dwm-clip pin`**（短命）：Layer 2 置顶粘滞无边框 2px 细描边悬浮窗（左键拖动、滚轮缩放、`Esc`/右键关闭）。
 
 ### Layer 2 — 按需短命前端（仅 2 个，平时 0 占用）
-- **`dwm-settings`**（`Xlib + XShape + Cairo + Pango`）：平时不启动，打开时拉起、关闭即退；左侧 7 分组覆盖整套套件全部配置：
+- **`dwm-settings`**（`Xlib + XShape + Cairo + Pango`）：平时不启动，打开时拉起、关闭即退；左侧 8 分组覆盖整套套件全部配置：
   1. **外观与壁纸**：集中配色方案切换与自定义 Token、字体字号、圆角/描边/间距、壁纸模式（默认纯黑 `#000000` / 纯色 / PNG / 目录随机 / 内置几何 SVG）；
   2. **窗口与桌面**：桌面数与名称/图标、默认 `T/M/F` 模式、焦点边框与平铺间隙、浮动鼠标绑定（`bind_btn`）；
-  3. **顶栏与通知**：顶栏高度、左/中/右模块排布与开关、M/F 窗口 Tab 策略、自定义 `exec` 模块、通知角落/堆叠数/超时/免打扰；
+  3. **顶栏与通知**：顶栏高度、左/中/右模块排布与开关、M/F 窗口 Tab 策略、自定义 `exec` 模块、通知角落/堆叠数/超时/免打扰、脚本点击刷新周期（`click_interval_ms`）；
   4. **快捷键**：全局热键绑定编辑；
   5. **剪贴板与截图**：内存条数/字节上限、默认保存目录、截屏预暗系数与 `pin_above_fullscreen`；
   6. **输入法**：输入法顺序、切换热键、候选框横竖排与每页条数（自动同步 `fcitx5`）；
-  7. **锁屏与默认应用**：锁屏壁纸/纯色/空闲超时；高频默认应用（浏览器、文件管理器、终端、图片查看器、文本编辑器），直接读写 `~/.config/mimeapps.list`。
+  7. **锁屏与默认应用**：锁屏壁纸/纯色/空闲超时；高频默认应用（浏览器、文件管理器、终端、图片查看器、文本编辑器），直接读写 `~/.config/mimeapps.list`；
+  8. **托管服务**：`svc.attached.*` 常驻服务配置、实时运行状态与 Start/Stop/Restart 控制。
 - **`dwm-lock`**（`Xlib + XRandR + Cairo + Pango + libpng + libpam`）：原生锁屏，严格防穿透与防锁死：
   - **认证预检**：映射前先执行 `pam_start()` 探测服务名、验证 `unix_chkpwd` 权限并检查 `NoNewPrivs`，不满足拒绝黑屏并在桌面弹窗告警；
   - **协议协同与压制**：启动即发 `lock_enter` 给 `dwm-core` 暂停热键与挂起通知；`XGrabKeyboard`/`XGrabPointer` 最多 1s（10ms 步进）重试，失败则告警退出；订阅 `VisibilityNotify` 及根窗口 `SubstructureNotifyMask`，拦截任何后映射 `override_redirect` 浮层并立即 `XRaiseWindow` 压制（`xsecurelock` 模式）；监听 `RRScreenChangeNotify` 适配热插拔，对接 `systemd-logind` `PrepareForSleep`。

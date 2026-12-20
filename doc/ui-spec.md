@@ -81,6 +81,7 @@
 | `bar.modules.right` | `kbd,exec,net,disk,sys,ime,quick,tray,clock` | 右侧模块排布顺序与开关 |
 | `bar.tab_policy` | `auto_mf` | `auto_mf`（M/F 展开 Tab，T 极简标题）/ `always` / `title_only` |
 | `bar.quick_buttons` | `clip,shot,lock` | 快捷按钮组自定义顺序与显隐 |
+| `bar.script.<n>.cmd / click / click_interval_ms` | — / — / `0` | 外部状态脚本槽位命令、点击弹窗 Protocol A 命令与打开时独立刷新周期 (ms) |
 | `menu.width / menu.max_rows` | `680 / 8` | 瞬弹菜单宽度 (px) 与最大可见行数 |
 | `notify.position / max / timeout_ms` | `top_right / 4 / 5000` | 通知停靠四角、最大堆叠数与默认超时 |
 | `ime.orientation / ime.page_size` | `horizontal / 5` | 输入法候选框横/竖排与每页候选数 |
@@ -88,3 +89,5 @@
 | `wm.pin_above_fullscreen` | `false` | `dwm-clip pin` 贴图窗是否允许压在全屏窗口之上 |
 | `lock.idle_sec` | `0` | 空闲自动锁屏秒数（`0` 表示禁用自动锁屏） |
 | `lock.wallpaper` | `follow` | `follow`（跟随桌面壁纸）/ `solid` / 指定路径 |
+
+统一顶栏抽屉（`page.c`：`sysmon`、`notify`、`calendar`、`reminder`、`script_popup`）采用统一视觉与交互规范：`bg_elevated` 底色、`1px border_strong` 外框、`bg_bar` 无关闭按钮标题栏、`0px` 紧贴顶栏锚定，点击界外 / `Esc` / 右键 / `FocusOut` / 切换桌面 / 打开其他浮层即关闭。

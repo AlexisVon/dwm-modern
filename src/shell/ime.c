@@ -391,7 +391,7 @@ void ime_render(AshellCtx* ctx) {
     cairo_t* cr = ime_surf.cr;
     lo = ime_surf.layout;
 
-    as_fill_round_rect(cr, 0, 0, w, h, 0, t->bg_elevated, t->accent, 1.0);
+    as_fill_round_rect(cr, 0, 0, w, h, 0, t->bg_elevated, t->border_strong, 1.0);
 
     int cy = 4;
     if (preedit_text[0] || aux_text[0]) {
