@@ -391,7 +391,7 @@ void ime_render(AshellCtx* ctx) {
     cairo_t* cr = ime_surf.cr;
     lo = ime_surf.layout;
 
-    as_fill_round_rect(cr, 0, 0, w, h, 0, t->bg_elevated, t->border_strong, 1.0);
+    as_fill_panel(cr, 0, 0, w, h, t->bg_elevated, t->border_strong, 1.0, t->surface_style);
 
     int cy = 4;
     if (preedit_text[0] || aux_text[0]) {
@@ -420,7 +420,8 @@ void ime_render(AshellCtx* ctx) {
             for (int i = 0; i < ncands; i++) {
                 int sel = (i == cand_cursor);
                 if (sel) {
-                    as_fill_round_rect(cr, 3, cy, w - 6, 20, 0, t->accent_soft, t->accent, 1.0);
+                    as_fill_inner_shape(cr, 3, cy, w - 6, 20, t->inner_radius, t->inner_shape,
+                                        t->accent_soft, t->accent, 1.0);
                 }
                 char row[160];
                 snprintf(row, sizeof(row), "%.15s %.127s", cand_labels[i], cand_texts[i]);
@@ -438,8 +439,8 @@ void ime_render(AshellCtx* ctx) {
                 int iw = 0, ih = 0;
                 as_measure_text(lo, fnt, t->font_sm, sel, item, &iw, &ih);
                 if (sel) {
-                    as_fill_round_rect(cr, cx - 2, cy + 1, iw + 8, 20, 0,
-                                       t->accent_soft, t->accent, 1.0);
+                    as_fill_inner_shape(cr, cx - 2, cy + 1, iw + 8, 20, t->inner_radius, t->inner_shape,
+                                        t->accent_soft, t->accent, 1.0);
                 }
                 as_draw_text(cr, lo, fnt, t->font_sm, sel,
                              sel ? t->fg_primary : t->fg_secondary,

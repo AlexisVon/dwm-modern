@@ -1,4 +1,4 @@
-/* dwm-clip pin - Layer 2 always-on-top borderless 2px-stroked floating image window. */
+/* dwm-clip pin - Layer 2 always-on-top borderless 1px-stroked floating image window. */
 #include "clip/clip.h"
 #include "common/util.h"
 
@@ -12,7 +12,7 @@
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
 
-#define PIN_BORDER_PX 2
+#define PIN_BORDER_PX 1
 #define PIN_BORDER_RGB 0x4F8FF7UL
 
 static uint8_t*

@@ -21,22 +21,60 @@ draw_builtin_geometry(cairo_t* cr, int w, int h, const as_theme* t) {
     as_cairo_set_rgb(cr, t->bg_canvas);
     cairo_paint(cr);
 
-    /* Minimalist geometric tiling grid + centered brand rhombus */
+    double span = (double) (w > h ? w : h);
+    as_rgb glow1 = as_rgb_mix(t->bg_canvas, t->accent, 0.16);
+    cairo_pattern_t* p1 = cairo_pattern_create_radial(w * 0.22, h * 0.26, 0.0,
+                                                      w * 0.22, h * 0.26, span * 0.55);
+    cairo_pattern_add_color_stop_rgba(p1, 0.0, glow1.r, glow1.g, glow1.b, 1.0);
+    cairo_pattern_add_color_stop_rgba(p1, 1.0, t->bg_canvas.r, t->bg_canvas.g, t->bg_canvas.b, 0.0);
+    cairo_set_source(cr, p1);
+    cairo_paint(cr);
+    cairo_pattern_destroy(p1);
+
+    as_rgb glow2 = as_rgb_mix(t->bg_canvas, t->brand, 0.13);
+    cairo_pattern_t* p2 = cairo_pattern_create_radial(w * 0.78, h * 0.76, 0.0,
+                                                      w * 0.78, h * 0.76, span * 0.50);
+    cairo_pattern_add_color_stop_rgba(p2, 0.0, glow2.r, glow2.g, glow2.b, 1.0);
+    cairo_pattern_add_color_stop_rgba(p2, 1.0, t->bg_canvas.r, t->bg_canvas.g, t->bg_canvas.b, 0.0);
+    cairo_set_source(cr, p2);
+    cairo_paint(cr);
+    cairo_pattern_destroy(p2);
+
+    as_rgb dot_col = as_rgb_mix(t->bg_canvas, t->border_subtle, 0.55);
+    as_cairo_set_rgb(cr, dot_col);
+    for (int y = 48; y < h; y += 48) {
+        for (int x = 48; x < w; x += 48) {
+            cairo_rectangle(cr, x, y, 1.0, 1.0);
+        }
+    }
+    cairo_fill(cr);
+
     as_cairo_set_rgb(cr, t->border_subtle);
     cairo_set_line_width(cr, 1.0);
-    int step = 96;
-    for (int x = step; x < w; x += step) {
-        cairo_move_to(cr, x + 0.5, 0);
-        cairo_line_to(cr, x + 0.5, h);
-    }
-    for (int y = step; y < h; y += step) {
-        cairo_move_to(cr, 0, y + 0.5);
-        cairo_line_to(cr, w, y + 0.5);
+    for (int y = 192; y < h; y += 192) {
+        for (int x = 192; x < w; x += 192) {
+            cairo_move_to(cr, x - 3.0, y + 0.5);
+            cairo_line_to(cr, x + 4.0, y + 0.5);
+            cairo_move_to(cr, x + 0.5, y - 3.0);
+            cairo_line_to(cr, x + 0.5, y + 4.0);
+        }
     }
     cairo_stroke(cr);
 
-    double sz = (w < h ? w : h) * 0.16;
-    as_draw_brand_icon(cr, (w - sz) * 0.5, (h - sz) * 0.5, sz, t->fg_muted, t->brand);
+    double sz = (double) (w < h ? w : h) * 0.16;
+    double cx = w * 0.5;
+    double cy = h * 0.5;
+    double fr = sz * 0.92;
+    as_cairo_set_rgb(cr, t->border_subtle);
+    cairo_set_line_width(cr, 1.0);
+    cairo_move_to(cr, cx, cy - fr);
+    cairo_line_to(cr, cx + fr, cy);
+    cairo_line_to(cr, cx, cy + fr);
+    cairo_line_to(cr, cx - fr, cy);
+    cairo_close_path(cr);
+    cairo_stroke(cr);
+
+    as_draw_brand_icon(cr, cx - sz * 0.5, cy - sz * 0.5, sz, t->fg_secondary, t->brand);
 }
 
 static int

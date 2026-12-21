@@ -140,7 +140,7 @@ void switcher_render(AshellCtx* ctx) {
     int w = sw_surf.w;
     int h = sw_surf.h;
 
-    as_fill_round_rect(cr, 0, 0, w, h, 0, t->bg_elevated, t->border_strong, 1.0);
+    as_fill_panel(cr, 0, 0, w, h, t->bg_elevated, t->border_strong, 1.0, t->surface_style);
 
     int th = 0;
     as_measure_text(lo, t->font_mono, t->font_sm, 1, "A", NULL, &th);
@@ -152,11 +152,10 @@ void switcher_render(AshellCtx* ctx) {
         int is_target = (tag == sw_target);
         int is_empty = (tag == sw_empty_idx);
         if (is_target) {
-            as_fill_round_rect(cr, 6, ry, w - 12, SW_ROW_H - 2, 0,
-                               t->accent_soft, t->accent, 1.0);
-            as_cairo_set_rgb(cr, t->accent);
-            cairo_rectangle(cr, 6.0, (double) ry, 2.0, SW_ROW_H - 2.0);
-            cairo_fill(cr);
+            as_fill_inner_shape(cr, 6, ry, w - 12, SW_ROW_H - 2, t->inner_radius, t->inner_shape,
+                                t->accent_soft, t->accent, 1.0);
+            as_draw_led_accent(cr, 6.0, (double) ry, 4.0, SW_ROW_H - 2.0,
+                               t->accent, t->accent_soft, 1);
         }
         double ty = ry + (SW_ROW_H - 2 - th) * 0.5;
 

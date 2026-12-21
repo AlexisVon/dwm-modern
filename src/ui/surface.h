@@ -29,6 +29,20 @@ void as_cairo_set_rgb(cairo_t* cr, as_rgb c);
 void as_draw_round_rect(cairo_t* cr, double x, double y, double w, double h, double r);
 void as_fill_round_rect(cairo_t* cr, double x, double y, double w, double h, double r,
                         as_rgb fill, as_rgb stroke, double stroke_w);
+void as_draw_inner_shape(cairo_t* cr, double x, double y, double w, double h, double r,
+                         as_inner_shape shape);
+void as_fill_inner_shape(cairo_t* cr, double x, double y, double w, double h, double r,
+                         as_inner_shape shape, as_rgb fill, as_rgb stroke, double stroke_w);
+void as_fill_panel(cairo_t* cr, double x, double y, double w, double h,
+                   as_rgb base, as_rgb border, double stroke_w, as_surface_style style);
+void as_draw_led_accent(cairo_t* cr, double x, double y, double w, double h,
+                        as_rgb accent, as_rgb accent_soft, int vertical);
+void as_draw_sparkline(cairo_t* cr, double x, double y, double w, double h,
+                       const double* samples, int n, double max_val,
+                       as_rgb line_col, as_rgb fill_col);
+void as_draw_segmented_bar(cairo_t* cr, double x, double y, double w, double h,
+                           double pct, double seg_w, double gap,
+                           as_rgb fill_col, as_rgb bg_col);
 void as_draw_text(cairo_t* cr, PangoLayout* layout, const char* font_family, double size_px,
                   int bold, as_rgb col, double x, double y, double max_w,
                   const char* text, int* out_w, int* out_h);

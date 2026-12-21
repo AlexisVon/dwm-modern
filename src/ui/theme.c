@@ -17,6 +17,26 @@ rgb_u32(uint32_t px) {
     return c;
 }
 
+static double
+clamp01(double v) {
+    if (v < 0.0) return 0.0;
+    if (v > 1.0) return 1.0;
+    return v;
+}
+
+static as_rgb
+rgb_from_dbl(double r, double g, double b) {
+    as_rgb c;
+    c.r = clamp01(r);
+    c.g = clamp01(g);
+    c.b = clamp01(b);
+    uint32_t rb = (uint32_t) (c.r * 255.0 + 0.5);
+    uint32_t gb = (uint32_t) (c.g * 255.0 + 0.5);
+    uint32_t bb = (uint32_t) (c.b * 255.0 + 0.5);
+    c.pixel = (rb << 16) | (gb << 8) | bb;
+    return c;
+}
+
 as_rgb
 as_rgb_from_hex(const char* hex, as_rgb fallback) {
     if (!hex)
@@ -30,6 +50,19 @@ as_rgb_from_hex(const char* hex, as_rgb fallback) {
     if (end == hex || *end != '\0')
         return fallback;
     return rgb_u32((uint32_t) v);
+}
+
+as_rgb
+as_rgb_mix(as_rgb a, as_rgb b, double t) {
+    t = clamp01(t);
+    return rgb_from_dbl(a.r + (b.r - a.r) * t,
+                        a.g + (b.g - a.g) * t,
+                        a.b + (b.b - a.b) * t);
+}
+
+as_rgb
+as_rgb_shade(as_rgb c, double delta) {
+    return rgb_from_dbl(c.r + delta, c.g + delta, c.b + delta);
 }
 
 void as_theme_defaults(as_theme* t) {
@@ -63,6 +96,9 @@ void as_theme_defaults(as_theme* t) {
     t->font_md = 12.5;
     t->font_lg = 16.0;
     t->stroke_ui = 1;
+    t->surface_style = AS_SURFACE_MACHINED;
+    t->inner_shape = AS_INNER_CHAMFER;
+    t->inner_radius = 4.0;
 }
 
 void as_theme_from_cfg(as_theme* t, const as_cfg* cfg) {
@@ -104,6 +140,26 @@ void as_theme_from_cfg(as_theme* t, const as_cfg* cfg) {
     t->font_md = as_cfg_get_double(cfg, "font.size.md", t->font_md);
     t->font_lg = as_cfg_get_double(cfg, "font.size.lg", t->font_lg);
     t->stroke_ui = as_cfg_get_int(cfg, "stroke.ui", t->stroke_ui);
+
+    const char* sstyle = as_cfg_get(cfg, "ui.surface_style", NULL);
+    if (sstyle) {
+        if (strcmp(sstyle, "flat") == 0)
+            t->surface_style = AS_SURFACE_FLAT;
+        else if (strcmp(sstyle, "machined") == 0)
+            t->surface_style = AS_SURFACE_MACHINED;
+    }
+    const char* ishape = as_cfg_get(cfg, "ui.inner_shape", NULL);
+    if (ishape) {
+        if (strcmp(ishape, "rect") == 0)
+            t->inner_shape = AS_INNER_RECT;
+        else if (strcmp(ishape, "chamfer") == 0)
+            t->inner_shape = AS_INNER_CHAMFER;
+        else if (strcmp(ishape, "round") == 0)
+            t->inner_shape = AS_INNER_ROUND;
+    }
+    t->inner_radius = as_cfg_get_double(cfg, "ui.inner_radius", t->inner_radius);
+    if (t->inner_radius < 0.0) t->inner_radius = 0.0;
+    if (t->inner_radius > 8.0) t->inner_radius = 8.0;
 }
 
 void as_theme_load_user(as_theme* t, as_cfg* out_cfg) {

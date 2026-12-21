@@ -213,12 +213,9 @@ void page_render(AshellCtx* ctx) {
     int w = page_surf.w;
     int h = page_surf.h;
 
-    /* Unified 0-Alpha frame: 1px border_strong + bg_bar header, no accent strip */
-    as_fill_round_rect(cr, 0, 0, w, h, 0, t->bg_elevated, t->border_strong, 1.0);
+    as_fill_panel(cr, 0, 0, w, h, t->bg_elevated, t->border_strong, 1.0, t->surface_style);
 
-    as_cairo_set_rgb(cr, t->bg_bar);
-    cairo_rectangle(cr, 1, 1, w - 2, PAGE_HDR_H - 1);
-    cairo_fill(cr);
+    as_fill_panel(cr, 1, 1, w - 2, PAGE_HDR_H - 1, t->bg_bar, t->border_subtle, 0.0, t->surface_style);
     as_cairo_set_rgb(cr, t->border_subtle);
     cairo_set_line_width(cr, 1.0);
     cairo_move_to(cr, 1, PAGE_HDR_H - 0.5);

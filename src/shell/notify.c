@@ -438,15 +438,15 @@ center_on_render_header(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo, int w, int
     as_measure_text(lo, t->font_mono, t->font_xs, 1, "A", NULL, &th);
 
     /* [DND] button */
-    as_fill_round_rect(cr, w - 102, by, 42, 20, 0,
-                       dnd_mode ? t->warning : t->bg_surface, t->border_subtle, 1.0);
+    as_fill_inner_shape(cr, w - 102, by, 42, 20, t->inner_radius, t->inner_shape,
+                        dnd_mode ? t->warning : t->bg_surface, t->border_subtle, 1.0);
     as_draw_text(cr, lo, t->font_mono, t->font_xs, 1,
                  dnd_mode ? t->bg_canvas : t->fg_secondary,
                  w - 94, by + (20 - th) * 0.5, 36, "DND", NULL, NULL);
 
     /* [Clear] button */
-    as_fill_round_rect(cr, w - 54, by, 46, 20, 0,
-                       t->bg_surface, t->border_subtle, 1.0);
+    as_fill_inner_shape(cr, w - 54, by, 46, 20, t->inner_radius, t->inner_shape,
+                        t->bg_surface, t->border_subtle, 1.0);
     as_draw_text(cr, lo, t->font_mono, t->font_xs, 0, t->fg_secondary,
                  w - 47, by + (20 - th) * 0.5, 40, "Clear", NULL, NULL);
 }
@@ -460,11 +460,10 @@ center_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
     {
         int rem_cnt = reminder_active_count();
         int ry = oy + 6;
-        as_fill_round_rect(cr, ox + 6, ry, w - 12, 30, 0,
-                           t->bg_surface, t->border_subtle, 1.0);
-        as_cairo_set_rgb(cr, rem_cnt > 0 ? t->brand : t->border_strong);
-        cairo_rectangle(cr, ox + 6, ry, 2, 30);
-        cairo_fill(cr);
+        as_fill_inner_shape(cr, ox + 6, ry, w - 12, 30, t->inner_radius, t->inner_shape,
+                            t->bg_surface, t->border_subtle, 1.0);
+        as_draw_led_accent(cr, ox + 6, ry, 4, 30,
+                           rem_cnt > 0 ? t->brand : t->border_strong, t->accent_soft, 1);
 
         char rlabel[48];
         if (rem_cnt > 0)
@@ -479,7 +478,8 @@ center_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
 
         int bx = ox + w - 36;
         int by = ry + 5;
-        as_fill_round_rect(cr, bx, by, 24, 20, 0, t->accent_soft, t->accent, 1.0);
+        as_fill_inner_shape(cr, bx, by, 24, 20, t->inner_radius, t->inner_shape,
+                            t->accent_soft, t->accent, 1.0);
         int pw = 0, ph = 0;
         as_measure_text(lo, t->font_mono, t->font_sm, 1, "+", &pw, &ph);
         as_draw_text(cr, lo, t->font_mono, t->font_sm, 1, t->fg_primary,
@@ -496,11 +496,9 @@ center_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
     for (int r = 0; r < max_vis && center_scroll + r < nhistory; r++) {
         HistItem* hi = &history[center_scroll + r];
         int ry = oy + CENTER_LIST_Y + r * (CENTER_ITEM_H + 4);
-        as_fill_round_rect(cr, ox + 6, ry, w - 12, CENTER_ITEM_H, 0,
-                           t->bg_surface, t->border_subtle, 1.0);
-        as_cairo_set_rgb(cr, t->accent);
-        cairo_rectangle(cr, ox + 6, ry, 2, CENTER_ITEM_H);
-        cairo_fill(cr);
+        as_fill_inner_shape(cr, ox + 6, ry, w - 12, CENTER_ITEM_H, t->inner_radius, t->inner_shape,
+                            t->bg_surface, t->border_subtle, 1.0);
+        as_draw_led_accent(cr, ox + 6, ry, 4, CENTER_ITEM_H, t->accent, t->accent_soft, 1);
 
         char meta[96];
         snprintf(meta, sizeof(meta), "%.48s  %s", hi->app, hi->time_str);
@@ -574,11 +572,9 @@ void notify_render(AshellCtx* ctx) {
         cairo_t* cr = n->surf.cr;
         PangoLayout* lo = n->surf.layout;
 
-        as_fill_round_rect(cr, 0, 0, NOTIF_W, NOTIF_H, 0,
-                           t->bg_elevated, t->border_strong, 1.0);
-        as_cairo_set_rgb(cr, t->accent);
-        cairo_rectangle(cr, 1, 1, 3, NOTIF_H - 2);
-        cairo_fill(cr);
+        as_fill_panel(cr, 0, 0, NOTIF_W, NOTIF_H,
+                      t->bg_elevated, t->border_strong, 1.0, t->surface_style);
+        as_draw_led_accent(cr, 1, 1, 4, NOTIF_H - 2, t->accent, t->accent_soft, 1);
 
         as_draw_text(cr, lo, t->font_ui, t->font_sm, 1, t->fg_primary,
                      12, 8, NOTIF_W - 20, n->summary, NULL, NULL);

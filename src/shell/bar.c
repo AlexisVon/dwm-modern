@@ -182,6 +182,27 @@ static double stat_net_tx_kbs = 0.0;
 static unsigned int stat_kbd_leds = 0;
 static char stat_clock[32] = "00:00";
 
+#define BAR_HIST 20
+static int bar_island_style = 0;
+static int bar_sparkline = 0;
+static double bar_cpu_hist[BAR_HIST];
+static double bar_net_hist[BAR_HIST];
+static int bar_nhist = 0;
+
+static double
+bar_nice_net_scale(double peak_kbs) {
+    static const double tiers[] = {
+        16.0, 64.0, 256.0, 1024.0, 4096.0, 16384.0, 65536.0, 262144.0, 1048576.0};
+    for (size_t i = 0; i < sizeof(tiers) / sizeof(tiers[0]); i++) {
+        if (peak_kbs <= tiers[i])
+            return tiers[i];
+    }
+    double top = 1048576.0;
+    while (top < peak_kbs)
+        top *= 2.0;
+    return top;
+}
+
 /* ---------- Lightweight JSON extractors for _DWM_MODERN_STATE ---------- */
 
 static const char*
@@ -506,6 +527,8 @@ load_modules_cfg(const AshellCtx* ctx) {
     plugins_clear();
     load_scripts_cfg(ctx);
     nright_mods = 0;
+    bar_island_style = as_cfg_get_bool(&ctx->cfg, "bar.island_style", 0);
+    bar_sparkline = as_cfg_get_bool(&ctx->cfg, "bar.sparkline", 0);
 
     const char* spec = as_cfg_get(&ctx->cfg, "bar.modules.right",
                                   "kbd,net,tray,ime,sysmon,notify,clock");
@@ -1131,6 +1154,17 @@ sample_sys_stats(AshellCtx* ctx) {
         prev_net_rx = rx;
         prev_net_tx = tx;
     }
+
+    if (bar_nhist < BAR_HIST) {
+        bar_cpu_hist[bar_nhist] = (double) stat_cpu_pct;
+        bar_net_hist[bar_nhist] = stat_net_rx_kbs + stat_net_tx_kbs;
+        bar_nhist++;
+    } else {
+        memmove(bar_cpu_hist, bar_cpu_hist + 1, sizeof(double) * (BAR_HIST - 1));
+        memmove(bar_net_hist, bar_net_hist + 1, sizeof(double) * (BAR_HIST - 1));
+        bar_cpu_hist[BAR_HIST - 1] = (double) stat_cpu_pct;
+        bar_net_hist[BAR_HIST - 1] = stat_net_rx_kbs + stat_net_tx_kbs;
+    }
 }
 
 /* ---------- Dock window & EWMH strut ---------- */
@@ -1334,7 +1368,8 @@ render_right_module(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
         if (bar_tray_w > 0) {
             int bw = bar_tray_w + 8;
             rx -= bw;
-            as_fill_round_rect(cr, rx, 2, bw, h - 5, 0, t->bg_surface, t->border_subtle, 1.0);
+            as_fill_inner_shape(cr, rx, 2, bw, h - 5, t->inner_radius, t->inner_shape,
+                                t->bg_surface, t->border_subtle, 1.0);
             *new_tray_x = rx + 4;
             rx -= 2;
         }
@@ -1366,10 +1401,24 @@ render_right_module(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
         as_measure_text(lo, t->font_mono, fsz, 0, txs, &tw1, &th1);
         as_measure_text(lo, t->font_mono, fsz, 0, rxs, &tw2, &th2);
         int asz = 11;
-        int bw = 6 + asz + 2 + tw1 + 6 + asz + 2 + tw2 + 6;
+        int show_sp = (bar_sparkline && bar_nhist >= 2);
+        int sp_w = show_sp ? 30 : 0;
+        int bw = sp_w + 6 + asz + 2 + tw1 + 6 + asz + 2 + tw2 + 6;
         rx -= bw;
 
-        int cx = rx + 6;
+        if (bar_island_style)
+            as_fill_inner_shape(cr, rx + 1, 2, bw - 2, h - 5, t->inner_radius, t->inner_shape,
+                                t->bg_surface, t->border_subtle, 1.0);
+        if (show_sp) {
+            double peak = 0.0;
+            for (int i = 0; i < bar_nhist; i++) {
+                if (bar_net_hist[i] > peak)
+                    peak = bar_net_hist[i];
+            }
+            as_draw_sparkline(cr, rx + 5, 3, 26, h - 7, bar_net_hist, bar_nhist,
+                              bar_nice_net_scale(peak), t->brand, t->accent_soft);
+        }
+        int cx = rx + sp_w + 6;
         as_draw_icon(cr, AS_ICON_UP, cx, (h - asz) * 0.5, asz, t->warning);
         cx += asz + 2;
         as_draw_text(cr, lo, t->font_mono, fsz, 0, t->fg_secondary,
@@ -1395,10 +1444,19 @@ render_right_module(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
             snprintf(buf, sizeof(buf), "C%2d%% M%2d%%", stat_cpu_pct, stat_ram_pct);
         int tw = 0, th = 0;
         as_measure_text(lo, t->font_mono, fsz, 0, buf, &tw, &th);
-        int bw = tw + 10;
+        int show_sp = (bar_sparkline && bar_nhist >= 2 &&
+                       (strcmp(mod, "cpu") == 0 || strcmp(mod, "sys") == 0));
+        int sp_w = show_sp ? 30 : 0;
+        int bw = sp_w + tw + 10;
         rx -= bw;
+        if (bar_island_style)
+            as_fill_inner_shape(cr, rx + 1, 2, bw - 2, h - 5, t->inner_radius, t->inner_shape,
+                                t->bg_surface, t->border_subtle, 1.0);
+        if (show_sp)
+            as_draw_sparkline(cr, rx + 5, 3, 26, h - 7, bar_cpu_hist, bar_nhist, 100.0,
+                              t->accent, t->accent_soft);
         as_draw_text(cr, lo, t->font_mono, fsz, 0, t->fg_secondary,
-                     rx + 5, (h - th) * 0.5, 0, buf, NULL, NULL);
+                     rx + sp_w + 5, (h - th) * 0.5, 0, buf, NULL, NULL);
         draw_sep(cr, rx, h, t->border_subtle);
         return rx;
     }
@@ -1470,9 +1528,7 @@ void bar_render(AshellCtx* ctx) {
     double fsz = (h <= 22 && t->font_sm > 11.5) ? 11.5 : t->font_sm;
     nhitboxes = 0;
 
-    /* Solid 0-Alpha sharp bar background + 1px divider */
-    as_cairo_set_rgb(cr, t->bg_bar);
-    cairo_paint(cr);
+    as_fill_panel(cr, 0, 0, w, h, t->bg_bar, t->border_subtle, 0.0, t->surface_style);
     as_cairo_set_rgb(cr, t->border_subtle);
     cairo_set_line_width(cr, 1.0);
     double div_y = bar_bottom ? 0.5 : (h - 0.5);
@@ -1507,9 +1563,9 @@ void bar_render(AshellCtx* ctx) {
         int pw = tw + 12;
 
         if (active) {
-            as_cairo_set_rgb(cr, t->accent);
-            cairo_rectangle(cr, lx, 0, pw, h - 1);
-            cairo_fill(cr);
+            as_fill_inner_shape(cr, lx + 1, 2, pw - 2, h - 5, t->inner_radius, t->inner_shape,
+                                t->accent_soft, t->accent, 1.0);
+            as_draw_led_accent(cr, lx + 1, 0, pw - 2, h - 1, t->accent, t->accent_soft, 0);
         } else if (wm_tags[i].urgent) {
             as_cairo_set_rgb(cr, t->urgent);
             cairo_rectangle(cr, lx, 0, pw, h - 1);
@@ -1520,8 +1576,9 @@ void bar_render(AshellCtx* ctx) {
             cairo_fill(cr);
         }
 
-        as_rgb fg = (active || wm_tags[i].urgent) ? t->bg_canvas
-                                                  : (wm_tags[i].occupied ? t->fg_primary : t->fg_muted);
+        as_rgb fg = wm_tags[i].urgent ? t->bg_canvas
+                                      : (active ? t->fg_primary
+                                                : (wm_tags[i].occupied ? t->fg_primary : t->fg_muted));
         as_draw_text(cr, lo, t->font_mono, fsz, active, fg,
                      lx + (pw - tw) * 0.5, (h - th) * 0.5, 0, num, NULL, NULL);
         add_hitbox(lx, 0, pw, h, HitTag, (unsigned long) i);
@@ -1536,9 +1593,14 @@ void bar_render(AshellCtx* ctx) {
     int mtw = 0, mth = 0;
     as_measure_text(lo, t->font_mono, fsz, 1, mstr, &mtw, &mth);
     int mpw = mtw + 10;
-    as_cairo_set_rgb(cr, t->bg_surface);
-    cairo_rectangle(cr, lx, 0, mpw, h - 1);
-    cairo_fill(cr);
+    if (bar_island_style) {
+        as_fill_inner_shape(cr, lx + 1, 2, mpw - 2, h - 5, t->inner_radius, t->inner_shape,
+                            t->bg_surface, t->border_subtle, 1.0);
+    } else {
+        as_cairo_set_rgb(cr, t->bg_surface);
+        cairo_rectangle(cr, lx, 0, mpw, h - 1);
+        cairo_fill(cr);
+    }
     as_draw_text(cr, lo, t->font_mono, fsz, 1, t->brand,
                  lx + 5, (h - mth) * 0.5, 0, mstr, NULL, NULL);
     add_hitbox(lx, 0, mpw, h, HitLayout, 0);

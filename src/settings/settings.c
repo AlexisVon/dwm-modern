@@ -62,6 +62,9 @@ static const char* group_names[NUM_GROUPS] = {
 static const SettingItem setting_items[] = {
     /* 0: Appearance & Desktop Wallpaper */
     {0, "Theme Preset", "theme.name", CtrlCycle, {"gruvbox", "dark", "light", "nord", "catppuccin", "tokyo-night"}, 6, 0, 0, 0, 0, 0, 0},
+    {0, "Surface Style", "ui.surface_style", CtrlCycle, {"machined", "flat"}, 2, 0, 0, 0, 0, 0, 0},
+    {0, "Inner Shape", "ui.inner_shape", CtrlCycle, {"chamfer", "round", "rect"}, 3, 0, 0, 0, 0, 0, 0},
+    {0, "Inner Radius (px)", "ui.inner_radius", CtrlStepInt, {0}, 0, 0, 8, 1, 0, 0, 0},
     {0, "Desktop Bg Mode", "wallpaper.mode", CtrlCycle, {"solid", "builtin_svg", "image", "dir_random"}, 4, 0, 0, 0, 0, 0, 0},
     {0, "Desktop Bg Path", "wallpaper.path", CtrlPathInput, {""}, 1, 0, 0, 0, 0, 0, 0},
     {0, "Desktop Bg Color", "wallpaper.color", CtrlCycle, {"#1D2021", "#282828", "#000000", "#0E1116"}, 4, 0, 0, 0, 0, 0, 0},
@@ -81,6 +84,8 @@ static const SettingItem setting_items[] = {
     /* 2: Bar & Notifications */
     {2, "Bar Height (px)", "bar.height", CtrlStepInt, {0}, 0, 18, 36, 2, 0, 0, 0},
     {2, "Bar Position", "bar.position", CtrlCycle, {"top", "bottom"}, 2, 0, 0, 0, 0, 0, 0},
+    {2, "Bar Island Style", "bar.island_style", CtrlCycle, {"false", "true"}, 2, 0, 0, 0, 0, 0, 0},
+    {2, "Bar Sparkline", "bar.sparkline", CtrlCycle, {"false", "true"}, 2, 0, 0, 0, 0, 0, 0},
     {2, "Window Tab Policy", "bar.tab_policy", CtrlCycle, {"auto_mf", "always", "title_only"}, 3, 0, 0, 0, 0, 0, 0},
     {2, "Calendar Week Start", "calendar.week_start", CtrlCycle, {"monday", "sunday"}, 2, 0, 0, 0, 0, 0, 0},
     {2, "Max Notifications", "notify.max", CtrlStepInt, {0}, 0, 1, 8, 1, 0, 0, 0},
@@ -100,7 +105,7 @@ static const SettingItem setting_items[] = {
 
     /* 6: Lock & Default Apps (writes ~/.config/mimeapps.list) */
     {6, "Idle Lock (sec)", "lock.idle_sec", CtrlStepInt, {0}, 0, 0, 1800, 60, 0, 0, 0},
-    {6, "Lock Bg Mode", "lock.wallpaper.mode", CtrlCycle, {"follow", "solid", "image", "dir_random"}, 4, 0, 0, 0, 0, 0, 0},
+    {6, "Lock Bg Mode", "lock.wallpaper.mode", CtrlCycle, {"follow", "solid", "builtin_svg", "image", "dir_random"}, 5, 0, 0, 0, 0, 0, 0},
     {6, "Lock Bg Path", "lock.wallpaper.path", CtrlPathInput, {""}, 1, 0, 0, 0, 0, 0, 0},
     {6, "Lock Bg Color", "lock.wallpaper.color", CtrlCycle, {"#1D2021", "#282828", "#000000", "#0E1116"}, 4, 0, 0, 0, 0, 0, 0},
     {6, "Default Terminal", "app.terminal", CtrlCycle, {"dwm-st", "alacritty", "kitty"}, 3, 0, 0, 0, 0, 0, 0},
@@ -835,10 +840,12 @@ render(as_surface* s) {
         if (gy + 36 < SIDEBAR_Y || gy > side_bottom)
             continue;
         int sel = (g == active_group);
-        as_fill_round_rect(cr, 12, gy, SIDEBAR_W - 24, 36, 0,
-                           sel ? t->accent_soft : t->bg_bar,
-                           sel ? t->accent : t->bg_bar,
-                           sel ? 1.0 : 0.0);
+        as_fill_inner_shape(cr, 12, gy, SIDEBAR_W - 24, 36, t->inner_radius, t->inner_shape,
+                            sel ? t->accent_soft : t->bg_bar,
+                            sel ? t->accent : t->bg_bar,
+                            sel ? 1.0 : 0.0);
+        if (sel)
+            as_draw_led_accent(cr, 12, gy, 4, 36, t->accent, t->accent_soft, 1);
         as_draw_text(cr, lo, t->font_ui, t->font_md, sel,
                      sel ? t->fg_primary : t->fg_secondary,
                      24, gy + 8, SIDEBAR_W - 44, group_names[g], NULL, NULL);
@@ -923,8 +930,7 @@ render(as_surface* s) {
             continue;
         }
 
-        as_fill_round_rect(cr, rx, ry, rw, 42, 0,
-                           t->bg_elevated, t->border_subtle, 1.0);
+        as_fill_panel(cr, rx, ry, rw, 42, t->bg_elevated, t->border_subtle, 1.0, t->surface_style);
         as_draw_text(cr, lo, t->font_ui, t->font_md, 0, t->fg_primary,
                      rx + 12, ry + 12, rw - 240, it->label, NULL, NULL);
 
@@ -947,7 +953,8 @@ render(as_surface* s) {
             as_rgb brd = editing ? (edit_err ? t->urgent : t->accent) : t->border_strong;
             as_rgb bg = editing ? t->bg_canvas : t->bg_surface;
             as_rgb fg = (editing || val[0]) ? t->fg_primary : t->fg_muted;
-            as_fill_round_rect(cr, bx, by, bw, bh, 0, bg, brd, 1.0);
+            as_fill_inner_shape(cr, bx, by, bw, bh, t->inner_radius, t->inner_shape,
+                                bg, brd, 1.0);
 
             int th = 0;
             as_measure_text(lo, t->font_mono, t->font_xs, 0, "A", NULL, &th);
@@ -966,9 +973,9 @@ render(as_surface* s) {
             const char* cur = (it->kind == CtrlAction)
                                   ? it->options[0]
                                   : as_cfg_get(&cfg, it->cfg_key, it->options[0]);
-            as_fill_round_rect(cr, bx, by, bw, bh, 0,
-                               it->kind == CtrlAction ? t->accent_soft : t->bg_surface,
-                               t->accent, 1.0);
+            as_fill_inner_shape(cr, bx, by, bw, bh, t->inner_radius, t->inner_shape,
+                                it->kind == CtrlAction ? t->accent_soft : t->bg_surface,
+                                t->accent, 1.0);
             int tw = 0, th = 0;
             as_measure_text(lo, t->font_mono, t->font_sm, 1, cur, &tw, &th);
             int tx = (tw < bw - 12) ? (bx + (bw - tw) / 2) : (bx + 6);
@@ -978,8 +985,8 @@ render(as_surface* s) {
                 btns[nbtns++] = (BtnRect){bx, by, bw, bh, (int) i, 0, 0, -1, 0};
         } else {
             /* -  [val]  + */
-            as_fill_round_rect(cr, bx, by, 34, bh, 0,
-                               t->bg_surface, t->border_strong, 1.0);
+            as_fill_inner_shape(cr, bx, by, 34, bh, t->inner_radius, t->inner_shape,
+                                t->bg_surface, t->border_strong, 1.0);
             as_draw_text(cr, lo, t->font_mono, t->font_md, 1, t->fg_primary,
                          bx + 12, by + 5, 0, "-", NULL, NULL);
             if (nbtns < 512)
@@ -991,8 +998,8 @@ render(as_surface* s) {
             as_draw_text(cr, lo, t->font_mono, t->font_sm, 1, t->fg_primary,
                          bx + 34 + (bw - 68 - tw) * 0.5, by + (bh - th) * 0.5, 0, cur, NULL, NULL);
 
-            as_fill_round_rect(cr, bx + bw - 34, by, 34, bh, 0,
-                               t->bg_surface, t->border_strong, 1.0);
+            as_fill_inner_shape(cr, bx + bw - 34, by, 34, bh, t->inner_radius, t->inner_shape,
+                                t->bg_surface, t->border_strong, 1.0);
             as_draw_text(cr, lo, t->font_mono, t->font_md, 1, t->fg_primary,
                          bx + bw - 22, by + 5, 0, "+", NULL, NULL);
             if (nbtns < 512)
@@ -1059,7 +1066,8 @@ render(as_surface* s) {
                         as_rgb brd = editing ? (edit_err ? t->urgent : t->accent) : t->border_strong;
                         as_rgb bg = editing ? t->bg_canvas : t->bg_surface;
                         as_rgb fg = (editing || val[0]) ? t->fg_primary : t->fg_muted;
-                        as_fill_round_rect(cr, bx, by, bw, bh, 0, bg, brd, 1.0);
+                        as_fill_inner_shape(cr, bx, by, bw, bh, t->inner_radius, t->inner_shape,
+                                            bg, brd, 1.0);
 
                         int th = 0;
                         as_measure_text(lo, t->font_mono, t->font_xs, 0, "A", NULL, &th);
@@ -1172,7 +1180,8 @@ render(as_surface* s) {
                         as_rgb brd = editing ? (edit_err ? t->urgent : t->accent) : t->border_strong;
                         as_rgb bg = editing ? t->bg_canvas : t->bg_surface;
                         as_rgb fg = (editing || val[0]) ? t->fg_primary : t->fg_muted;
-                        as_fill_round_rect(cr, bx, by, bw, bh, 0, bg, brd, 1.0);
+                        as_fill_inner_shape(cr, bx, by, bw, bh, t->inner_radius, t->inner_shape,
+                                            bg, brd, 1.0);
 
                         int th = 0;
                         as_measure_text(lo, t->font_mono, t->font_xs, 0, "A", NULL, &th);

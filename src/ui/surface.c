@@ -107,6 +107,203 @@ void as_fill_round_rect(cairo_t* cr, double x, double y, double w, double h, dou
     }
 }
 
+void as_draw_inner_shape(cairo_t* cr, double x, double y, double w, double h, double r,
+                         as_inner_shape shape) {
+    if (w <= 0.0 || h <= 0.0)
+        return;
+    double max_r = (w < h ? w : h) * 0.5;
+    if (r < 0.0) r = 0.0;
+    if (r > max_r) r = max_r;
+
+    if (shape == AS_INNER_RECT || r < 0.5) {
+        cairo_rectangle(cr, x, y, w, h);
+    } else if (shape == AS_INNER_CHAMFER) {
+        cairo_new_path(cr);
+        cairo_move_to(cr, x + r, y);
+        cairo_line_to(cr, x + w - r, y);
+        cairo_line_to(cr, x + w, y + r);
+        cairo_line_to(cr, x + w, y + h - r);
+        cairo_line_to(cr, x + w - r, y + h);
+        cairo_line_to(cr, x + r, y + h);
+        cairo_line_to(cr, x, y + h - r);
+        cairo_line_to(cr, x, y + r);
+        cairo_close_path(cr);
+    } else {
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, x + w - r, y + r, r, -M_PI * 0.5, 0.0);
+        cairo_arc(cr, x + w - r, y + h - r, r, 0.0, M_PI * 0.5);
+        cairo_arc(cr, x + r, y + h - r, r, M_PI * 0.5, M_PI);
+        cairo_arc(cr, x + r, y + r, r, M_PI, M_PI * 1.5);
+        cairo_close_path(cr);
+    }
+}
+
+void as_fill_inner_shape(cairo_t* cr, double x, double y, double w, double h, double r,
+                         as_inner_shape shape, as_rgb fill, as_rgb stroke, double stroke_w) {
+    as_draw_inner_shape(cr, x, y, w, h, r, shape);
+    as_cairo_set_rgb(cr, fill);
+    cairo_fill(cr);
+
+    if (stroke_w > 0.0) {
+        double half = stroke_w * 0.5;
+        as_draw_inner_shape(cr, x + half, y + half, w - stroke_w, h - stroke_w,
+                            r > half ? r - half : 0.0, shape);
+        as_cairo_set_rgb(cr, stroke);
+        cairo_set_line_width(cr, stroke_w);
+        cairo_stroke(cr);
+    }
+}
+
+void as_fill_panel(cairo_t* cr, double x, double y, double w, double h,
+                   as_rgb base, as_rgb border, double stroke_w, as_surface_style style) {
+    if (w <= 0.0 || h <= 0.0)
+        return;
+    if (style == AS_SURFACE_FLAT) {
+        as_fill_round_rect(cr, x, y, w, h, 0.0, base, border, stroke_w);
+        return;
+    }
+
+    double lum = 0.2126 * base.r + 0.7152 * base.g + 0.0722 * base.b;
+    as_rgb top = as_rgb_shade(base, lum > 0.5 ? 0.02 : 0.025);
+    as_rgb bot = as_rgb_shade(base, lum > 0.5 ? -0.025 : -0.02);
+
+    cairo_pattern_t* pat = cairo_pattern_create_linear(0.0, y, 0.0, y + h);
+    cairo_pattern_add_color_stop_rgb(pat, 0.0, top.r, top.g, top.b);
+    cairo_pattern_add_color_stop_rgb(pat, 1.0, bot.r, bot.g, bot.b);
+    cairo_rectangle(cr, x, y, w, h);
+    cairo_set_source(cr, pat);
+    cairo_fill(cr);
+    cairo_pattern_destroy(pat);
+
+    if (w >= 4.0 && h >= 4.0) {
+        double in = (stroke_w > 0.0) ? stroke_w : 0.0;
+        as_rgb rim_hi = as_rgb_shade(base, lum > 0.5 ? 0.06 : 0.08);
+        as_rgb rim_lo = as_rgb_shade(base, lum > 0.5 ? -0.06 : -0.05);
+        cairo_set_line_width(cr, 1.0);
+        as_cairo_set_rgb(cr, rim_hi);
+        cairo_move_to(cr, x + in, y + in + 0.5);
+        cairo_line_to(cr, x + w - in, y + in + 0.5);
+        cairo_stroke(cr);
+        as_cairo_set_rgb(cr, rim_lo);
+        cairo_move_to(cr, x + in, y + h - in - 0.5);
+        cairo_line_to(cr, x + w - in, y + h - in - 0.5);
+        cairo_stroke(cr);
+    }
+
+    if (stroke_w > 0.0) {
+        double half = stroke_w * 0.5;
+        cairo_rectangle(cr, x + half, y + half, w - stroke_w, h - stroke_w);
+        as_cairo_set_rgb(cr, border);
+        cairo_set_line_width(cr, stroke_w);
+        cairo_stroke(cr);
+    }
+}
+
+void as_draw_led_accent(cairo_t* cr, double x, double y, double w, double h,
+                        as_rgb accent, as_rgb accent_soft, int vertical) {
+    if (w <= 0.0 || h <= 0.0)
+        return;
+    if (vertical) {
+        double core = w < 2.0 ? w : 2.0;
+        as_cairo_set_rgb(cr, accent);
+        cairo_rectangle(cr, x, y, core, h);
+        cairo_fill(cr);
+        if (w > core) {
+            double glow = (w - core) < 2.0 ? (w - core) : 2.0;
+            as_cairo_set_rgb(cr, accent_soft);
+            cairo_rectangle(cr, x + core, y, glow, h);
+            cairo_fill(cr);
+        }
+    } else {
+        double core = h < 2.0 ? h : 2.0;
+        as_cairo_set_rgb(cr, accent);
+        cairo_rectangle(cr, x, y + h - core, w, core);
+        cairo_fill(cr);
+        if (h > core) {
+            double glow = (h - core) < 2.0 ? (h - core) : 2.0;
+            as_cairo_set_rgb(cr, accent_soft);
+            cairo_rectangle(cr, x, y + h - core - glow, w, glow);
+            cairo_fill(cr);
+        }
+    }
+}
+
+void as_draw_sparkline(cairo_t* cr, double x, double y, double w, double h,
+                       const double* samples, int n, double max_val,
+                       as_rgb line_col, as_rgb fill_col) {
+    if (!samples || n < 2 || w <= 1.0 || h <= 1.0)
+        return;
+    if (max_val <= 0.0) {
+        for (int i = 0; i < n; i++) {
+            if (samples[i] > max_val)
+                max_val = samples[i];
+        }
+        if (max_val <= 0.0)
+            max_val = 1.0;
+    }
+
+    cairo_save(cr);
+    cairo_new_path(cr);
+    for (int i = 0; i < n; i++) {
+        double v = samples[i];
+        if (v < 0.0) v = 0.0;
+        if (v > max_val) v = max_val;
+        double px = x + (w * (double) i) / (double) (n - 1);
+        double py = y + h - (v / max_val) * (h - 1.0) - 0.5;
+        if (i == 0)
+            cairo_move_to(cr, px, py);
+        else
+            cairo_line_to(cr, px, py);
+    }
+    cairo_line_to(cr, x + w, y + h);
+    cairo_line_to(cr, x, y + h);
+    cairo_close_path(cr);
+    as_cairo_set_rgb(cr, fill_col);
+    cairo_fill(cr);
+
+    cairo_new_path(cr);
+    for (int i = 0; i < n; i++) {
+        double v = samples[i];
+        if (v < 0.0) v = 0.0;
+        if (v > max_val) v = max_val;
+        double px = x + (w * (double) i) / (double) (n - 1);
+        double py = y + h - (v / max_val) * (h - 1.0) - 0.5;
+        if (i == 0)
+            cairo_move_to(cr, px, py);
+        else
+            cairo_line_to(cr, px, py);
+    }
+    as_cairo_set_rgb(cr, line_col);
+    cairo_set_line_width(cr, 1.2);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    cairo_stroke(cr);
+    cairo_restore(cr);
+}
+
+void as_draw_segmented_bar(cairo_t* cr, double x, double y, double w, double h,
+                           double pct, double seg_w, double gap,
+                           as_rgb fill_col, as_rgb bg_col) {
+    if (w <= 0.0 || h <= 0.0)
+        return;
+    if (pct < 0.0) pct = 0.0;
+    if (pct > 100.0) pct = 100.0;
+    if (seg_w < 1.0) seg_w = 4.0;
+    if (gap < 0.0) gap = 2.0;
+
+    double step = seg_w + gap;
+    int count = (int) ((w + gap) / step);
+    if (count < 1)
+        return;
+    int filled = (int) ((pct / 100.0) * (double) count + 0.5);
+
+    for (int i = 0; i < count; i++) {
+        as_cairo_set_rgb(cr, i < filled ? fill_col : bg_col);
+        cairo_rectangle(cr, x + (double) i * step, y, seg_w, h);
+        cairo_fill(cr);
+    }
+}
+
 static PangoFontDescription*
 make_font_desc(const char* family, double size_px, int bold) {
     char buf[256];

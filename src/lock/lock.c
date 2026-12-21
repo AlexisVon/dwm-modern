@@ -224,14 +224,52 @@ load_lock_bg(const as_cfg* cfg) {
 /* ---------- 0-Alpha sharp lock UI ---------- */
 
 static void
+draw_lock_builtin_bg(cairo_t* cr, int w, int h, const as_theme* t) {
+    as_cairo_set_rgb(cr, t->bg_canvas);
+    cairo_paint(cr);
+
+    double span = (double) (w > h ? w : h);
+    as_rgb glow1 = as_rgb_mix(t->bg_canvas, t->accent, 0.14);
+    cairo_pattern_t* p1 = cairo_pattern_create_radial(w * 0.20, h * 0.25, 0.0,
+                                                      w * 0.20, h * 0.25, span * 0.55);
+    cairo_pattern_add_color_stop_rgba(p1, 0.0, glow1.r, glow1.g, glow1.b, 1.0);
+    cairo_pattern_add_color_stop_rgba(p1, 1.0, t->bg_canvas.r, t->bg_canvas.g, t->bg_canvas.b, 0.0);
+    cairo_set_source(cr, p1);
+    cairo_paint(cr);
+    cairo_pattern_destroy(p1);
+
+    as_rgb glow2 = as_rgb_mix(t->bg_canvas, t->brand, 0.11);
+    cairo_pattern_t* p2 = cairo_pattern_create_radial(w * 0.80, h * 0.78, 0.0,
+                                                      w * 0.80, h * 0.78, span * 0.50);
+    cairo_pattern_add_color_stop_rgba(p2, 0.0, glow2.r, glow2.g, glow2.b, 1.0);
+    cairo_pattern_add_color_stop_rgba(p2, 1.0, t->bg_canvas.r, t->bg_canvas.g, t->bg_canvas.b, 0.0);
+    cairo_set_source(cr, p2);
+    cairo_paint(cr);
+    cairo_pattern_destroy(p2);
+
+    as_rgb dot_col = as_rgb_mix(t->bg_canvas, t->border_subtle, 0.55);
+    as_cairo_set_rgb(cr, dot_col);
+    for (int y = 48; y < h; y += 48) {
+        for (int x = 48; x < w; x += 48) {
+            cairo_rectangle(cr, x, y, 1.0, 1.0);
+        }
+    }
+    cairo_fill(cr);
+}
+
+static void
 render_lock(as_surface* s, const as_theme* t, cairo_surface_t* bg_img, as_rgb bg_col,
-            double clock_px, RingState state, size_t pw_len, const char* user) {
+            int use_builtin_bg, double clock_px, RingState state, size_t pw_len, const char* user) {
     cairo_t* cr = s->cr;
     PangoLayout* lo = s->layout;
     int w = s->w, h = s->h;
 
-    as_cairo_set_rgb(cr, bg_col);
-    cairo_paint(cr);
+    if (use_builtin_bg && !bg_img) {
+        draw_lock_builtin_bg(cr, w, h, t);
+    } else {
+        as_cairo_set_rgb(cr, bg_col);
+        cairo_paint(cr);
+    }
 
     if (bg_img) {
         int iw = cairo_image_surface_get_width(bg_img);
@@ -282,7 +320,8 @@ render_lock(as_surface* s, const as_theme* t, cairo_surface_t* bg_img, as_rgb bg
         badge_col = t->success;
     }
 
-    as_fill_round_rect(cr, card_x, card_y, card_w, card_h, 0, t->bg_bar, t->border_strong, 1.0);
+    as_fill_panel(cr, card_x, card_y, card_w, card_h, t->bg_bar, t->border_strong, 1.0,
+                  t->surface_style);
 
     /* Top 2px solid semantic accent bar across full frame */
     as_cairo_set_rgb(cr, accent_bar);
@@ -301,9 +340,7 @@ render_lock(as_surface* s, const as_theme* t, cairo_surface_t* bg_img, as_rgb bg
     int left_w = 310;
     int lx = card_x + 28;
 
-    as_cairo_set_rgb(cr, accent_bar);
-    cairo_rectangle(cr, card_x + 18, card_y + 34, 2, card_h - 68);
-    cairo_fill(cr);
+    as_draw_led_accent(cr, card_x + 18, card_y + 34, 4, card_h - 68, accent_bar, t->accent_soft, 1);
 
     int cw = 0, ch = 0, sw_px = 0, sh_px = 0;
     as_measure_text(lo, t->font_mono, clock_px, 1, clk, &cw, &ch);
@@ -338,7 +375,8 @@ render_lock(as_surface* s, const as_theme* t, cairo_surface_t* bg_img, as_rgb bg
 
     int box_h = 34;
     int box_y = card_y + 100;
-    as_fill_round_rect(cr, rx, box_y, rw, box_h, 0, t->bg_canvas, brd, 1.0);
+    as_fill_inner_shape(cr, rx, box_y, rw, box_h, t->inner_radius, t->inner_shape,
+                        t->bg_canvas, brd, 1.0);
     if (state != RingIdle) {
         as_cairo_set_rgb(cr, brd);
         cairo_rectangle(cr, rx, box_y + box_h - 2, rw, 2);
@@ -413,6 +451,10 @@ int main(int argc, char* argv[]) {
     srand((unsigned int) (time(NULL) ^ getpid()));
     cairo_surface_t* bg_img = load_lock_bg(&cfg);
     as_rgb bg_col = as_rgb_from_hex(as_cfg_get(&cfg, "lock.wallpaper.color", ""), theme.bg_canvas);
+    const char* lmode = as_cfg_get(&cfg, "lock.wallpaper.mode", "follow");
+    int use_builtin_bg = (strcmp(lmode, "builtin_svg") == 0) ||
+                         (strcmp(lmode, "follow") == 0 &&
+                          strcmp(as_cfg_get(&cfg, "wallpaper.mode", "solid"), "builtin_svg") == 0);
 
     /* Contract: notify dwm-core BEFORE mapping/grabbing */
     send_core_cmd("lock_enter");
@@ -475,7 +517,7 @@ int main(int argc, char* argv[]) {
 
     while (!unlocked) {
         if (dirty) {
-            render_lock(&surf, &theme, bg_img, bg_col, clock_px, rstate, pw_len, username);
+            render_lock(&surf, &theme, bg_img, bg_col, use_builtin_bg, clock_px, rstate, pw_len, username);
             XFlush(dpy);
             dirty = 0;
         }
@@ -536,7 +578,7 @@ int main(int argc, char* argv[]) {
                 if (ks == XK_Return || ks == XK_KP_Enter) {
                     pw_buf[pw_len] = '\0';
                     rstate = RingChecking;
-                    render_lock(&surf, &theme, bg_img, bg_col, clock_px, rstate, pw_len, username);
+                    render_lock(&surf, &theme, bg_img, bg_col, use_builtin_bg, clock_px, rstate, pw_len, username);
                     XFlush(dpy);
 
                     if (verify_pam_password(pam_service, username, pw_buf)) {

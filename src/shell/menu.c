@@ -1272,8 +1272,7 @@ void menu_render(AshellCtx* ctx) {
     int h = menu_surf.h;
     nhits = 0;
 
-    /* Sharp 0-Alpha outer frame */
-    as_fill_round_rect(cr, 0, 0, w, h, 0, t->bg_elevated, t->border_strong, 1.0);
+    as_fill_panel(cr, 0, 0, w, h, t->bg_elevated, t->border_strong, 1.0, t->surface_style);
 
     int dual = (cur_mode == MenuApps);
     int left_w = dual ? (w - RIGHT_PANE_W) : w;
@@ -1315,7 +1314,8 @@ void menu_render(AshellCtx* ctx) {
             as_rgb ic = is_focus_sel ? t->bg_canvas : (is_hov ? t->fg_primary : t->fg_secondary);
             as_rgb stroke = is_focus_sel ? t->accent : (is_hov ? t->accent : t->border_subtle);
             if (is_focus_sel || is_weak_sel || is_hov) {
-                as_fill_round_rect(cr, bx, ry, bw, bh, 0, bg, stroke, 1.0);
+                as_fill_inner_shape(cr, bx, ry, bw, bh, t->inner_radius, t->inner_shape,
+                                    bg, stroke, 1.0);
             }
             as_draw_icon(cr, side_defs[i].icon, bx + 6, ry + 5, 14, ic);
             int th = 0;
@@ -1343,11 +1343,11 @@ void menu_render(AshellCtx* ctx) {
 
     /* Search / Filter box */
     if (query_len > 0)
-        as_fill_round_rect(cr, 6, input_y, left_w - 12, INPUT_H - 4, 0,
-                           t->bg_canvas, t->brand, 2.0);
+        as_fill_inner_shape(cr, 6, input_y, left_w - 12, INPUT_H - 4,
+                            t->inner_radius, t->inner_shape, t->bg_canvas, t->brand, 2.0);
     else
-        as_fill_round_rect(cr, 6, input_y, left_w - 12, INPUT_H - 4, 0,
-                           t->bg_canvas, t->border_subtle, 1.0);
+        as_fill_inner_shape(cr, 6, input_y, left_w - 12, INPUT_H - 4,
+                            t->inner_radius, t->inner_shape, t->bg_canvas, t->border_subtle, 1.0);
     as_draw_icon(cr, AS_ICON_SEARCH, 12, input_y + 6, 14, t->brand);
     const char* placeholder = (cur_mode == MenuClip)   ? "Filter clipboard (Ctrl+P pin)..."
                               : (cur_mode == MenuRun)  ? "Run command..."
@@ -1373,11 +1373,10 @@ void menu_render(AshellCtx* ctx) {
             int ry = list_y + r * ROW_H;
             int is_sel = (pi == path_cands.sel);
             if (is_sel) {
-                as_fill_round_rect(cr, 6, ry, left_w - 12, ROW_H - 2, 0,
-                                   t->accent_soft, t->accent, 1.0);
-                as_cairo_set_rgb(cr, t->accent);
-                cairo_rectangle(cr, 6.0, (double) ry, 2.0, ROW_H - 2.0);
-                cairo_fill(cr);
+                as_fill_inner_shape(cr, 6, ry, left_w - 12, ROW_H - 2,
+                                    t->inner_radius, t->inner_shape, t->accent_soft, t->accent, 1.0);
+                as_draw_led_accent(cr, 6.0, (double) ry, 4.0, ROW_H - 2.0,
+                                   t->accent, t->accent_soft, 1);
             }
             char lbl[270];
             snprintf(lbl, sizeof(lbl), "%s%s", path_cands.entries[pi].name,
@@ -1399,16 +1398,15 @@ void menu_render(AshellCtx* ctx) {
         int is_sel = (ri == sel_idx);
         if (is_sel) {
             if (left_focus)
-                as_fill_round_rect(cr, 6, ry, left_w - 12, ROW_H - 2, 0,
-                                   t->accent_soft, t->accent, 1.0);
+                as_fill_inner_shape(cr, 6, ry, left_w - 12, ROW_H - 2,
+                                    t->inner_radius, t->inner_shape, t->accent_soft, t->accent, 1.0);
             else
-                as_fill_round_rect(cr, 6, ry, left_w - 12, ROW_H - 2, 0,
-                                   t->bg_elevated, t->border_subtle, 1.0);
+                as_fill_inner_shape(cr, 6, ry, left_w - 12, ROW_H - 2,
+                                    t->inner_radius, t->inner_shape, t->bg_elevated, t->border_subtle, 1.0);
         }
         if (is_sel && left_focus) {
-            as_cairo_set_rgb(cr, t->accent);
-            cairo_rectangle(cr, 6.0, (double) ry, 2.0, ROW_H - 2.0);
-            cairo_fill(cr);
+            as_draw_led_accent(cr, 6.0, (double) ry, 4.0, ROW_H - 2.0,
+                               t->accent, t->accent_soft, 1);
         }
         int th = 0;
         as_measure_text(lo, t->font_ui, t->font_sm, is_sel, "A", NULL, &th);

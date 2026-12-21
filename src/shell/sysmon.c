@@ -7,6 +7,7 @@
 #include "ui/surface.h"
 
 #include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,7 +16,7 @@
 #include <X11/keysym.h>
 
 #define SYSMON_W 320
-#define SYSMON_MAX_H 400
+#define SYSMON_MAX_H 520
 #define MAX_HIST 60
 #define MAX_DISKS 24
 
@@ -221,13 +222,10 @@ compute_content_height(void) {
 static void
 draw_bar_progress(cairo_t* cr, int x, int y, int w, int h, int pct,
                   as_rgb fill_col, const as_theme* t) {
-    as_fill_round_rect(cr, x, y, w, h, 0, t->bg_canvas, t->border_subtle, 1.0);
-    int fw = ((w - 2) * pct) / 100;
-    if (fw > 0) {
-        as_cairo_set_rgb(cr, fill_col);
-        cairo_rectangle(cr, x + 1, y + 1, fw, h - 2);
-        cairo_fill(cr);
-    }
+    as_fill_inner_shape(cr, x, y, w, h, t->inner_radius * 0.5, t->inner_shape,
+                        t->bg_canvas, t->border_subtle, 1.0);
+    as_draw_segmented_bar(cr, x + 2, y + 2, w - 4, h - 4, (double) pct, 5.0, 2.0,
+                          fill_col, t->bg_surface);
 }
 
 static void sm_on_open(AshellCtx* ctx);
@@ -315,12 +313,57 @@ sm_on_click(AshellCtx* ctx, int x, int y, unsigned int btn) {
     }
 }
 
+static double
+nice_net_scale(double peak_kbs) {
+    static const double tiers[] = {
+        16.0, 64.0, 256.0, 1024.0, 4096.0, 16384.0, 65536.0, 262144.0, 1048576.0};
+    for (size_t i = 0; i < sizeof(tiers) / sizeof(tiers[0]); i++) {
+        if (peak_kbs <= tiers[i])
+            return tiers[i];
+    }
+    double top = 1048576.0;
+    while (top < peak_kbs)
+        top *= 2.0;
+    return top;
+}
+
+static void
+format_scale_label(double kbs, char* out, size_t cap) {
+    if (kbs >= 1048576.0)
+        snprintf(out, cap, "%.0fG/s", kbs / 1048576.0);
+    else if (kbs >= 1024.0)
+        snprintf(out, cap, "%.0fM/s", kbs / 1024.0);
+    else
+        snprintf(out, cap, "%.0fK/s", kbs);
+}
+
+static void
+draw_graph_grid(cairo_t* cr, int x, int y, int w, int h, const as_theme* t) {
+    as_rgb gcol = as_rgb_mix(t->bg_canvas, t->border_subtle, 0.45);
+    as_cairo_set_rgb(cr, gcol);
+    cairo_set_line_width(cr, 1.0);
+    for (int i = 1; i < 10; i++) {
+        double gx = floor(x + 1 + (double) (w - 2) * i / 10.0) + 0.5;
+        cairo_move_to(cr, gx, y + 1);
+        cairo_line_to(cr, gx, y + h - 1);
+    }
+    for (int j = 1; j < 4; j++) {
+        double gy = floor(y + 1 + (double) (h - 2) * j / 4.0) + 0.5;
+        cairo_move_to(cr, x + 1, gy);
+        cairo_line_to(cr, x + w - 1, gy);
+    }
+    cairo_stroke(cr);
+}
+
 static void
 sm_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
              int ox, int oy, int w, int h) {
     const as_theme* t = &ctx->theme;
-    int view_h = h - 2;
+    int view_h = h;
     sm_view_h = view_h;
+    int max_scroll = sm_content_h > view_h ? (sm_content_h - view_h) : 0;
+    if (sm_scroll > max_scroll) sm_scroll = max_scroll;
+    if (sm_scroll < 0) sm_scroll = 0;
 
     int pad = ox + 10;
     int cw = w - 24;
@@ -334,11 +377,7 @@ sm_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
 
     int gh = 56;
     as_fill_round_rect(cr, pad, y, cw, gh, 0, t->bg_canvas, t->border_subtle, 1.0);
-    as_cairo_set_rgb(cr, t->bg_surface);
-    cairo_set_line_width(cr, 1.0);
-    cairo_move_to(cr, pad + 1, y + gh * 0.5);
-    cairo_line_to(cr, pad + cw - 1, y + gh * 0.5);
-    cairo_stroke(cr);
+    draw_graph_grid(cr, pad, y, cw, gh, t);
 
     if (nhist >= 2) {
         as_cairo_set_rgb(cr, t->accent);
@@ -351,6 +390,12 @@ sm_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
             else cairo_line_to(cr, gx, gy);
         }
         cairo_stroke(cr);
+    }
+    {
+        int tw = 0;
+        as_measure_text(lo, t->font_mono, 9.5, 0, "100%", &tw, NULL);
+        as_draw_text(cr, lo, t->font_mono, 9.5, 0, t->fg_muted,
+                     pad + cw - tw - 4, y + 2, 0, "100%", NULL, NULL);
     }
     y += gh + 12;
 
@@ -366,11 +411,13 @@ sm_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
     y += 16;
 
     as_fill_round_rect(cr, pad, y, cw, gh, 0, t->bg_canvas, t->border_subtle, 1.0);
-    double nmax = 64.0;
+    draw_graph_grid(cr, pad, y, cw, gh, t);
+    double peak = 0.0;
     for (int i = 0; i < nhist; i++) {
-        if (net_rx_hist[i] > nmax) nmax = net_rx_hist[i];
-        if (net_tx_hist[i] > nmax) nmax = net_tx_hist[i];
+        if (net_rx_hist[i] > peak) peak = net_rx_hist[i];
+        if (net_tx_hist[i] > peak) peak = net_tx_hist[i];
     }
+    double nmax = nice_net_scale(peak);
     if (nhist >= 2) {
         double step = (double) (cw - 2) / (double) (MAX_HIST - 1);
         as_cairo_set_rgb(cr, t->brand);
@@ -391,6 +438,14 @@ sm_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
             else cairo_line_to(cr, gx, gy);
         }
         cairo_stroke(cr);
+    }
+    {
+        char scl[24];
+        int tw = 0;
+        format_scale_label(nmax, scl, sizeof(scl));
+        as_measure_text(lo, t->font_mono, 9.5, 0, scl, &tw, NULL);
+        as_draw_text(cr, lo, t->font_mono, 9.5, 0, t->fg_muted,
+                     pad + cw - tw - 4, y + 2, 0, scl, NULL, NULL);
     }
     y += gh + 12;
 
