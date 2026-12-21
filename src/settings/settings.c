@@ -5,6 +5,7 @@
 #include "settings/fcitx_dbus.h"
 #include "ui/surface.h"
 #include "ui/theme.h"
+#include "ui/wallpaper_art.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -33,7 +34,8 @@ typedef enum {
     CtrlStepFloat,
     CtrlAction,
     CtrlCursorTheme,
-    CtrlPathInput
+    CtrlPathInput,
+    CtrlWallpaperCur
 } CtrlKind;
 
 typedef struct {
@@ -41,7 +43,7 @@ typedef struct {
     const char* label;
     const char* cfg_key;
     CtrlKind kind;
-    const char* options[6];
+    const char* options[12];
     int noptions;
     int imin, imax, istep;
     double fmin, fmax, fstep;
@@ -66,11 +68,12 @@ static const SettingItem setting_items[] = {
     {0, "Inner Shape", "ui.inner_shape", CtrlCycle, {"chamfer", "round", "rect"}, 3, 0, 0, 0, 0, 0, 0},
     {0, "Inner Radius (px)", "ui.inner_radius", CtrlStepInt, {0}, 0, 0, 8, 1, 0, 0, 0},
     {0, "Desktop Bg Mode", "wallpaper.mode", CtrlCycle, {"solid", "builtin_svg", "image", "dir_random"}, 4, 0, 0, 0, 0, 0, 0},
+    {0, "Current Bg", "__wp_next__", CtrlWallpaperCur, {"Next"}, 1, 0, 0, 0, 0, 0, 0},
+    {0, "Auto Rotate", "wallpaper.builtin_rotate", CtrlCycle, {"off", "cycle", "random"}, 3, 0, 0, 0, 0, 0, 0},
     {0, "Desktop Bg Path", "wallpaper.path", CtrlPathInput, {""}, 1, 0, 0, 0, 0, 0, 0},
     {0, "Desktop Bg Color", "wallpaper.color", CtrlCycle, {"#1D2021", "#282828", "#000000", "#0E1116"}, 4, 0, 0, 0, 0, 0, 0},
     {0, "Rotate Interval (s)", "wallpaper.interval_sec", CtrlStepInt, {0}, 0, 0, 3600, 60, 0, 0, 0},
     {0, "Rotate On Startup", "wallpaper.on_startup", CtrlCycle, {"true", "false"}, 2, 0, 0, 0, 0, 0, 0},
-    {0, "Apply / Next Bg", "__reload__", CtrlAction, {"Apply / Next"}, 1, 0, 0, 0, 0, 0, 0},
     {0, "Cursor Theme", "cursor.theme", CtrlCursorTheme, {"Adwaita"}, 1, 0, 0, 0, 0, 0, 0},
     {0, "Cursor Size (px)", "cursor.size", CtrlStepInt, {0}, 0, 16, 48, 4, 0, 0, 0},
 
@@ -161,6 +164,55 @@ static const char* ime_page_presets[4][2] = {
 
 static char cursor_themes[32][64];
 static int ncursor_themes = 0;
+
+static Atom atom_wp_name = None;
+static char cur_wp_name[256] = "";
+
+static void
+refresh_wp_name(Display* dpy, Window root) {
+    if (atom_wp_name == None)
+        return;
+    Atom actual = None;
+    int format = 0;
+    unsigned long nitems = 0, bytes_after = 0;
+    unsigned char* prop = NULL;
+    if (XGetWindowProperty(dpy, root, atom_wp_name, 0, 64, False, AnyPropertyType,
+                           &actual, &format, &nitems, &bytes_after, &prop) == Success &&
+        prop && format == 8) {
+        size_t len = (nitems < sizeof(cur_wp_name) - 1) ? (size_t) nitems : sizeof(cur_wp_name) - 1;
+        memcpy(cur_wp_name, prop, len);
+        cur_wp_name[len] = '\0';
+    } else {
+        cur_wp_name[0] = '\0';
+    }
+    if (prop)
+        XFree(prop);
+}
+
+static int
+setting_item_visible(const SettingItem* it) {
+    const char* wmode = as_cfg_get(&cfg, "wallpaper.mode", "solid");
+    const char* brot = as_cfg_get(&cfg, "wallpaper.builtin_rotate", "off");
+    if (strcmp(it->cfg_key, "__wp_next__") == 0)
+        return strcmp(wmode, "dir_random") == 0 || strcmp(wmode, "builtin_svg") == 0;
+    if (strcmp(it->cfg_key, "wallpaper.builtin_rotate") == 0)
+        return strcmp(wmode, "builtin_svg") == 0;
+    if (strcmp(it->cfg_key, "wallpaper.path") == 0)
+        return strcmp(wmode, "image") == 0 || strcmp(wmode, "dir_random") == 0;
+    if (strcmp(it->cfg_key, "wallpaper.color") == 0)
+        return strcmp(wmode, "solid") == 0 || strcmp(wmode, "image") == 0;
+    if (strcmp(it->cfg_key, "wallpaper.interval_sec") == 0 ||
+        strcmp(it->cfg_key, "wallpaper.on_startup") == 0)
+        return strcmp(wmode, "dir_random") == 0 ||
+               (strcmp(wmode, "builtin_svg") == 0 && strcmp(brot, "off") != 0);
+
+    const char* lmode = as_cfg_get(&cfg, "lock.wallpaper.mode", "follow");
+    if (strcmp(it->cfg_key, "lock.wallpaper.path") == 0)
+        return strcmp(lmode, "image") == 0 || strcmp(lmode, "dir_random") == 0;
+    if (strcmp(it->cfg_key, "lock.wallpaper.color") == 0)
+        return strcmp(lmode, "solid") == 0 || strcmp(lmode, "image") == 0;
+    return 1;
+}
 
 /* Active inline text/path input editor state */
 static int edit_active = 0;
@@ -876,7 +928,7 @@ render(as_surface* s) {
 
     int nrows = 0;
     for (size_t i = 0; i < sizeof(setting_items) / sizeof(setting_items[0]); i++) {
-        if (setting_items[i].group == active_group)
+        if (setting_items[i].group == active_group && setting_item_visible(&setting_items[i]))
             nrows++;
     }
     int nscripts = 0;
@@ -922,7 +974,7 @@ render(as_surface* s) {
     hint_w = 0;
     for (size_t i = 0; i < sizeof(setting_items) / sizeof(setting_items[0]); i++) {
         const SettingItem* it = &setting_items[i];
-        if (it->group != active_group)
+        if (it->group != active_group || !setting_item_visible(it))
             continue;
 
         if (ry + 42 < CONTENT_Y || ry > content_bottom) {
@@ -966,6 +1018,25 @@ render(as_surface* s) {
                 hint_y = ry + 42;
                 hint_w = rw;
             }
+            if (nbtns < 512)
+                btns[nbtns++] = (BtnRect){bx, by, bw, bh, (int) i, 0, 0, -1, 0};
+        } else if (it->kind == CtrlWallpaperCur) {
+            const char* wmode = as_cfg_get(&cfg, "wallpaper.mode", "solid");
+            const char* cur = cur_wp_name[0]
+                                  ? cur_wp_name
+                                  : (strcmp(wmode, "builtin_svg") == 0
+                                         ? as_cfg_get(&cfg, "wallpaper.builtin", "peaks")
+                                         : "(next)");
+            as_fill_inner_shape(cr, bx, by, bw, bh, t->inner_radius, t->inner_shape,
+                                t->accent_soft, t->accent, 1.0);
+            int tw = 0, th = 0;
+            as_measure_text(lo, t->font_mono, t->font_sm, 1, cur, &tw, &th);
+            if (tw < bw - 12)
+                as_draw_text(cr, lo, t->font_mono, t->font_sm, 1, t->fg_primary,
+                             bx + (bw - tw) / 2, by + (bh - th) * 0.5, bw - 12, cur, NULL, NULL);
+            else
+                as_draw_text_tail(cr, lo, t->font_mono, t->font_sm, 1, t->fg_primary,
+                                  bx + 6, by + (bh - th) * 0.5, bw - 12, cur, NULL, NULL);
             if (nbtns < 512)
                 btns[nbtns++] = (BtnRect){bx, by, bw, bh, (int) i, 0, 0, -1, 0};
         } else if (it->kind == CtrlCycle || it->kind == CtrlAction ||
@@ -1645,6 +1716,24 @@ handle_click(Display* dpy, Window win, int x, int y) {
         edit_active = 0;
         edit_err = 0;
         clear_edit_cands();
+        if (it->kind == CtrlWallpaperCur) {
+            const char* wmode = as_cfg_get(&cfg, "wallpaper.mode", "solid");
+            if (strcmp(wmode, "builtin_svg") == 0) {
+                const char* brot = as_cfg_get(&cfg, "wallpaper.builtin_rotate", "off");
+                if (strcmp(brot, "off") == 0) {
+                    int idx = as_wp_preset_from_name(as_cfg_get(&cfg, "wallpaper.builtin", "peaks"));
+                    if (idx < 0)
+                        idx = 0;
+                    idx = (idx + 1) % AS_WP_COUNT;
+                    apply_setting("wallpaper.builtin", as_wp_preset_name((as_wp_preset) idx));
+                } else {
+                    send_sock_cmd(AS_SOCK_CORE, "cfg reload");
+                }
+            } else {
+                send_sock_cmd(AS_SOCK_CORE, "cfg reload");
+            }
+            return;
+        }
         if (it->kind == CtrlAction) {
             if (strcmp(it->cfg_key, "__reload__") == 0)
                 send_sock_cmd(AS_SOCK_CORE, "cfg reload");
@@ -1747,6 +1836,10 @@ int main(int argc, char* argv[]) {
     Atom wm_delete = XInternAtom(dpy, "WM_DELETE_WINDOW", False);
     XSetWMProtocols(dpy, win, &wm_delete, 1);
 
+    atom_wp_name = XInternAtom(dpy, "_DWM_MODERN_WALLPAPER", False);
+    XSelectInput(dpy, root, PropertyChangeMask);
+    refresh_wp_name(dpy, root);
+
     as_surface surf;
     as_surface_init(&surf, dpy, screen, win, WIN_W, WIN_H);
     XMapRaised(dpy, win);
@@ -1762,6 +1855,12 @@ int main(int argc, char* argv[]) {
         XEvent ev;
         XNextEvent(dpy, &ev);
         switch (ev.type) {
+        case PropertyNotify:
+            if (ev.xproperty.window == root && ev.xproperty.atom == atom_wp_name) {
+                refresh_wp_name(dpy, root);
+                dirty = 1;
+            }
+            break;
         case Expose:
             if (ev.xexpose.count == 0)
                 dirty = 1;

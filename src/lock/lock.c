@@ -5,6 +5,7 @@
 #include "common/util.h"
 #include "ui/surface.h"
 #include "ui/theme.h"
+#include "ui/wallpaper_art.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -223,49 +224,32 @@ load_lock_bg(const as_cfg* cfg) {
 
 /* ---------- 0-Alpha sharp lock UI ---------- */
 
-static void
-draw_lock_builtin_bg(cairo_t* cr, int w, int h, const as_theme* t) {
-    as_cairo_set_rgb(cr, t->bg_canvas);
-    cairo_paint(cr);
-
-    double span = (double) (w > h ? w : h);
-    as_rgb glow1 = as_rgb_mix(t->bg_canvas, t->accent, 0.14);
-    cairo_pattern_t* p1 = cairo_pattern_create_radial(w * 0.20, h * 0.25, 0.0,
-                                                      w * 0.20, h * 0.25, span * 0.55);
-    cairo_pattern_add_color_stop_rgba(p1, 0.0, glow1.r, glow1.g, glow1.b, 1.0);
-    cairo_pattern_add_color_stop_rgba(p1, 1.0, t->bg_canvas.r, t->bg_canvas.g, t->bg_canvas.b, 0.0);
-    cairo_set_source(cr, p1);
-    cairo_paint(cr);
-    cairo_pattern_destroy(p1);
-
-    as_rgb glow2 = as_rgb_mix(t->bg_canvas, t->brand, 0.11);
-    cairo_pattern_t* p2 = cairo_pattern_create_radial(w * 0.80, h * 0.78, 0.0,
-                                                      w * 0.80, h * 0.78, span * 0.50);
-    cairo_pattern_add_color_stop_rgba(p2, 0.0, glow2.r, glow2.g, glow2.b, 1.0);
-    cairo_pattern_add_color_stop_rgba(p2, 1.0, t->bg_canvas.r, t->bg_canvas.g, t->bg_canvas.b, 0.0);
-    cairo_set_source(cr, p2);
-    cairo_paint(cr);
-    cairo_pattern_destroy(p2);
-
-    as_rgb dot_col = as_rgb_mix(t->bg_canvas, t->border_subtle, 0.55);
-    as_cairo_set_rgb(cr, dot_col);
-    for (int y = 48; y < h; y += 48) {
-        for (int x = 48; x < w; x += 48) {
-            cairo_rectangle(cr, x, y, 1.0, 1.0);
-        }
+static as_wp_preset
+resolve_lock_preset(const as_cfg* cfg, const char* lmode) {
+    const char* name = as_cfg_get(cfg, "lock.wallpaper.builtin", "");
+    int follow_desk = (!name[0] || strcmp(lmode, "follow") == 0);
+    if (follow_desk) {
+        const char* rot = as_cfg_get(cfg, "wallpaper.builtin_rotate", "off");
+        if (strcmp(rot, "random") == 0 || strcmp(rot, "cycle") == 0)
+            return (as_wp_preset) (rand() % AS_WP_COUNT);
+        name = as_cfg_get(cfg, "wallpaper.builtin", "peaks");
     }
-    cairo_fill(cr);
+    if (strcmp(name, "random") == 0 || strcmp(name, "cycle") == 0)
+        return (as_wp_preset) (rand() % AS_WP_COUNT);
+    int resolved = as_wp_preset_from_name(name);
+    return (resolved < 0) ? AS_WP_PEAKS : (as_wp_preset) resolved;
 }
 
 static void
 render_lock(as_surface* s, const as_theme* t, cairo_surface_t* bg_img, as_rgb bg_col,
-            int use_builtin_bg, double clock_px, RingState state, size_t pw_len, const char* user) {
+            int use_builtin_bg, as_wp_preset lock_preset, double clock_px, RingState state,
+            size_t pw_len, const char* user) {
     cairo_t* cr = s->cr;
     PangoLayout* lo = s->layout;
     int w = s->w, h = s->h;
 
     if (use_builtin_bg && !bg_img) {
-        draw_lock_builtin_bg(cr, w, h, t);
+        as_wp_draw_builtin(cr, w, h, t, lock_preset);
     } else {
         as_cairo_set_rgb(cr, bg_col);
         cairo_paint(cr);
@@ -455,6 +439,7 @@ int main(int argc, char* argv[]) {
     int use_builtin_bg = (strcmp(lmode, "builtin_svg") == 0) ||
                          (strcmp(lmode, "follow") == 0 &&
                           strcmp(as_cfg_get(&cfg, "wallpaper.mode", "solid"), "builtin_svg") == 0);
+    as_wp_preset lock_preset = resolve_lock_preset(&cfg, lmode);
 
     /* Contract: notify dwm-core BEFORE mapping/grabbing */
     send_core_cmd("lock_enter");
@@ -517,7 +502,7 @@ int main(int argc, char* argv[]) {
 
     while (!unlocked) {
         if (dirty) {
-            render_lock(&surf, &theme, bg_img, bg_col, use_builtin_bg, clock_px, rstate, pw_len, username);
+            render_lock(&surf, &theme, bg_img, bg_col, use_builtin_bg, lock_preset, clock_px, rstate, pw_len, username);
             XFlush(dpy);
             dirty = 0;
         }
@@ -578,7 +563,7 @@ int main(int argc, char* argv[]) {
                 if (ks == XK_Return || ks == XK_KP_Enter) {
                     pw_buf[pw_len] = '\0';
                     rstate = RingChecking;
-                    render_lock(&surf, &theme, bg_img, bg_col, use_builtin_bg, clock_px, rstate, pw_len, username);
+                    render_lock(&surf, &theme, bg_img, bg_col, use_builtin_bg, lock_preset, clock_px, rstate, pw_len, username);
                     XFlush(dpy);
 
                     if (verify_pam_password(pam_service, username, pw_buf)) {

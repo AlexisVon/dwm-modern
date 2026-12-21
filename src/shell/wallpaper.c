@@ -1,8 +1,9 @@
 /* dwm-shell/wallpaper.c - Native Root Window Pixmap wallpaper manager.
  * Default: solid #000000. Supports solid, PNG image, dir_random, and builtin_svg (Cairo vector). */
-#include "shell/shell.h"
 #include "common/util.h"
+#include "shell/shell.h"
 #include "ui/surface.h"
+#include "ui/wallpaper_art.h"
 
 #include <cairo/cairo-xlib.h>
 #include <dirent.h>
@@ -15,66 +16,31 @@
 static Pixmap root_pix = None;
 static uint64_t last_rotate_ms = 0;
 static char last_picked_png[512] = "";
+static int last_builtin_preset = -1;
 
-static void
-draw_builtin_geometry(cairo_t* cr, int w, int h, const as_theme* t) {
-    as_cairo_set_rgb(cr, t->bg_canvas);
-    cairo_paint(cr);
-
-    double span = (double) (w > h ? w : h);
-    as_rgb glow1 = as_rgb_mix(t->bg_canvas, t->accent, 0.16);
-    cairo_pattern_t* p1 = cairo_pattern_create_radial(w * 0.22, h * 0.26, 0.0,
-                                                      w * 0.22, h * 0.26, span * 0.55);
-    cairo_pattern_add_color_stop_rgba(p1, 0.0, glow1.r, glow1.g, glow1.b, 1.0);
-    cairo_pattern_add_color_stop_rgba(p1, 1.0, t->bg_canvas.r, t->bg_canvas.g, t->bg_canvas.b, 0.0);
-    cairo_set_source(cr, p1);
-    cairo_paint(cr);
-    cairo_pattern_destroy(p1);
-
-    as_rgb glow2 = as_rgb_mix(t->bg_canvas, t->brand, 0.13);
-    cairo_pattern_t* p2 = cairo_pattern_create_radial(w * 0.78, h * 0.76, 0.0,
-                                                      w * 0.78, h * 0.76, span * 0.50);
-    cairo_pattern_add_color_stop_rgba(p2, 0.0, glow2.r, glow2.g, glow2.b, 1.0);
-    cairo_pattern_add_color_stop_rgba(p2, 1.0, t->bg_canvas.r, t->bg_canvas.g, t->bg_canvas.b, 0.0);
-    cairo_set_source(cr, p2);
-    cairo_paint(cr);
-    cairo_pattern_destroy(p2);
-
-    as_rgb dot_col = as_rgb_mix(t->bg_canvas, t->border_subtle, 0.55);
-    as_cairo_set_rgb(cr, dot_col);
-    for (int y = 48; y < h; y += 48) {
-        for (int x = 48; x < w; x += 48) {
-            cairo_rectangle(cr, x, y, 1.0, 1.0);
-        }
+static as_wp_preset
+pick_builtin_preset(const char* preset_cfg) {
+    if (!preset_cfg || !preset_cfg[0]) {
+        last_builtin_preset = AS_WP_PEAKS;
+        return AS_WP_PEAKS;
     }
-    cairo_fill(cr);
-
-    as_cairo_set_rgb(cr, t->border_subtle);
-    cairo_set_line_width(cr, 1.0);
-    for (int y = 192; y < h; y += 192) {
-        for (int x = 192; x < w; x += 192) {
-            cairo_move_to(cr, x - 3.0, y + 0.5);
-            cairo_line_to(cr, x + 4.0, y + 0.5);
-            cairo_move_to(cr, x + 0.5, y - 3.0);
-            cairo_line_to(cr, x + 0.5, y + 4.0);
-        }
+    if (strcmp(preset_cfg, "random") == 0) {
+        int idx = rand() % AS_WP_COUNT;
+        if (AS_WP_COUNT > 1 && idx == last_builtin_preset)
+            idx = (idx + 1) % AS_WP_COUNT;
+        last_builtin_preset = idx;
+        return (as_wp_preset) idx;
     }
-    cairo_stroke(cr);
-
-    double sz = (double) (w < h ? w : h) * 0.16;
-    double cx = w * 0.5;
-    double cy = h * 0.5;
-    double fr = sz * 0.92;
-    as_cairo_set_rgb(cr, t->border_subtle);
-    cairo_set_line_width(cr, 1.0);
-    cairo_move_to(cr, cx, cy - fr);
-    cairo_line_to(cr, cx + fr, cy);
-    cairo_line_to(cr, cx, cy + fr);
-    cairo_line_to(cr, cx - fr, cy);
-    cairo_close_path(cr);
-    cairo_stroke(cr);
-
-    as_draw_brand_icon(cr, cx - sz * 0.5, cy - sz * 0.5, sz, t->fg_secondary, t->brand);
+    if (strcmp(preset_cfg, "cycle") == 0) {
+        int idx = (last_builtin_preset + 1) % AS_WP_COUNT;
+        last_builtin_preset = idx;
+        return (as_wp_preset) idx;
+    }
+    int resolved = as_wp_preset_from_name(preset_cfg);
+    if (resolved < 0)
+        resolved = AS_WP_PEAKS;
+    last_builtin_preset = resolved;
+    return (as_wp_preset) resolved;
 }
 
 static int
@@ -181,6 +147,26 @@ void wallpaper_init(AshellCtx* ctx) {
     wallpaper_apply(ctx);
 }
 
+static const char*
+effective_builtin_rotate(const as_cfg* cfg) {
+    const char* rot = as_cfg_get(cfg, "wallpaper.builtin_rotate", "off");
+    if (strcmp(rot, "cycle") == 0 || strcmp(rot, "random") == 0)
+        return rot;
+    const char* preset = as_cfg_get(cfg, "wallpaper.builtin", "peaks");
+    if (strcmp(preset, "cycle") == 0 || strcmp(preset, "random") == 0)
+        return preset;
+    return "off";
+}
+
+static void
+publish_wallpaper_name(AshellCtx* ctx, const char* name) {
+    const char* val = name ? name : "";
+    Atom a_wp = XInternAtom(ctx->dpy, "_DWM_MODERN_WALLPAPER", False);
+    Atom a_utf8 = XInternAtom(ctx->dpy, "UTF8_STRING", False);
+    XChangeProperty(ctx->dpy, ctx->root, a_wp, a_utf8, 8, PropModeReplace,
+                    (const unsigned char*) val, (int) strlen(val));
+}
+
 void wallpaper_apply(AshellCtx* ctx) {
     Pixmap new_pix = XCreatePixmap(ctx->dpy, ctx->root,
                                    (unsigned int) ctx->sw, (unsigned int) ctx->sh,
@@ -196,14 +182,23 @@ void wallpaper_apply(AshellCtx* ctx) {
     char path[512];
     expand_path(raw_path, path, sizeof(path));
     as_rgb solid = as_rgb_from_hex(col_hex, ctx->theme.bg_canvas);
+    char active_name[512] = "";
 
     if (strcmp(mode, "builtin_svg") == 0) {
-        draw_builtin_geometry(cr, ctx->sw, ctx->sh, &ctx->theme);
+        const char* rot = effective_builtin_rotate(&ctx->cfg);
+        const char* preset_cfg = (strcmp(rot, "off") != 0)
+                                     ? rot
+                                     : as_cfg_get(&ctx->cfg, "wallpaper.builtin", "peaks");
+        as_wp_preset chosen = pick_builtin_preset(preset_cfg);
+        as_wp_draw_builtin(cr, ctx->sw, ctx->sh, &ctx->theme, chosen);
+        snprintf(active_name, sizeof(active_name), "%s", as_wp_preset_name(chosen));
     } else if (strcmp(mode, "image") == 0 && path[0] != '\0') {
         if (draw_png_file(cr, ctx->sw, ctx->sh, path, fit, solid) != 0) {
             as_cairo_set_rgb(cr, solid);
             cairo_paint(cr);
         }
+        const char* base = strrchr(path, '/');
+        snprintf(active_name, sizeof(active_name), "%s", base ? base + 1 : path);
     } else if (strcmp(mode, "dir_random") == 0 && path[0] != '\0') {
         char picked[512];
         if (pick_random_png(path, picked, sizeof(picked)) == 0) {
@@ -211,6 +206,8 @@ void wallpaper_apply(AshellCtx* ctx) {
                 as_cairo_set_rgb(cr, solid);
                 cairo_paint(cr);
             }
+            const char* base = strrchr(picked, '/');
+            snprintf(active_name, sizeof(active_name), "%s", base ? base + 1 : picked);
         } else {
             as_cairo_set_rgb(cr, solid);
             cairo_paint(cr);
@@ -218,6 +215,7 @@ void wallpaper_apply(AshellCtx* ctx) {
     } else {
         as_cairo_set_rgb(cr, solid);
         cairo_paint(cr);
+        snprintf(active_name, sizeof(active_name), "%s", col_hex);
     }
 
     cairo_surface_flush(cs);
@@ -230,6 +228,7 @@ void wallpaper_apply(AshellCtx* ctx) {
                     (unsigned char*) &new_pix, 1);
     XChangeProperty(ctx->dpy, ctx->root, a_esetroot, XA_PIXMAP, 32, PropModeReplace,
                     (unsigned char*) &new_pix, 1);
+    publish_wallpaper_name(ctx, active_name);
     XSetWindowBackgroundPixmap(ctx->dpy, ctx->root, new_pix);
     XClearWindow(ctx->dpy, ctx->root);
     XFlush(ctx->dpy);
@@ -244,7 +243,10 @@ void wallpaper_tick(AshellCtx* ctx, uint64_t now) {
     if (interval <= 0)
         return;
     const char* mode = as_cfg_get(&ctx->cfg, "wallpaper.mode", "solid");
-    if (strcmp(mode, "dir_random") != 0)
+    int can_rotate = (strcmp(mode, "dir_random") == 0);
+    if (!can_rotate && strcmp(mode, "builtin_svg") == 0)
+        can_rotate = (strcmp(effective_builtin_rotate(&ctx->cfg), "off") != 0);
+    if (!can_rotate)
         return;
     if (now - last_rotate_ms >= (uint64_t) interval * 1000ULL)
         wallpaper_apply(ctx);

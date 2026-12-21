@@ -1681,6 +1681,8 @@ void setmfact_val(float delta) {
 void set_tagcount(int n) {
     if (n < 1 || n > AS_MAX_TAGS)
         return;
+    if (n == tagcount)
+        return;
     tagcount = n;
     unsigned int mask = TAGMASK;
     unsigned int last_bit = 1U << (tagcount - 1);
@@ -2933,40 +2935,54 @@ void ipc_handle_line(IpcClient* ic, char* line) {
                 ipc_reply(ic->fd, "err border_px out of range\n");
                 return;
             }
-            opt_borderpx = (unsigned int) v;
-            for (Monitor* m = mons; m; m = m->next) {
-                for (Client* c = m->clients; c; c = c->next) {
-                    if (!c->isdock && !c->isfullscreen) {
-                        c->bw = (int) opt_borderpx;
-                        resizeclient(c, c->x, c->y, c->w, c->h);
+            if (opt_borderpx != (unsigned int) v) {
+                opt_borderpx = (unsigned int) v;
+                for (Monitor* m = mons; m; m = m->next) {
+                    for (Client* c = m->clients; c; c = c->next) {
+                        if (!c->isdock && !c->isfullscreen) {
+                            c->bw = (int) opt_borderpx;
+                            if (ISVISIBLE(c))
+                                resizeclient(c, c->x, c->y, c->w, c->h);
+                            else
+                                XSetWindowBorderWidth(dpy, c->win, (unsigned int) c->bw);
+                        }
                     }
                 }
+                arrange(NULL);
             }
-            arrange(NULL);
         } else if (strcmp(argv[1], "gap_px") == 0) {
             int v = atoi(argv[2]);
             if (v < 0 || v > 128) {
                 ipc_reply(ic->fd, "err gap_px out of range\n");
                 return;
             }
-            opt_gappx = (unsigned int) v;
-            arrange(NULL);
+            if (opt_gappx != (unsigned int) v) {
+                opt_gappx = (unsigned int) v;
+                arrange(NULL);
+            }
         } else if (strcmp(argv[1], "pin_above_fullscreen") == 0) {
-            opt_pin_above_fs = (atoi(argv[2]) != 0);
-            for (Monitor* m = mons; m; m = m->next)
-                restack(m);
+            int new_pin = (atoi(argv[2]) != 0);
+            if (opt_pin_above_fs != new_pin) {
+                opt_pin_above_fs = new_pin;
+                for (Monitor* m = mons; m; m = m->next)
+                    restack(m);
+            }
         } else if (strcmp(argv[1], "master_side") == 0) {
+            int new_right = opt_master_right;
             if (strcmp(argv[2], "right") == 0 || strcmp(argv[2], "1") == 0) {
-                opt_master_right = 1;
+                new_right = 1;
             } else if (strcmp(argv[2], "left") == 0 || strcmp(argv[2], "0") == 0) {
-                opt_master_right = 0;
+                new_right = 0;
             } else if (strcmp(argv[2], "toggle") == 0) {
-                opt_master_right = !opt_master_right;
+                new_right = !opt_master_right;
             } else {
                 ipc_reply(ic->fd, "err master_side must be left|right|toggle\n");
                 return;
             }
-            arrange(NULL);
+            if (new_right != opt_master_right) {
+                opt_master_right = new_right;
+                arrange(NULL);
+            }
         } else if (strcmp(argv[1], "border_norm") == 0) {
             col_border_norm = parse_color(argv[2], col_border_norm);
             for (Monitor* m = mons; m; m = m->next)
