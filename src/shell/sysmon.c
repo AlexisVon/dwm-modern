@@ -1,12 +1,11 @@
 /* dwm-shell/sysmon.c - On-demand sharp 0-Alpha system monitor popup drawer.
- * Collects CPU/Net history from zero ONLY while open; caps height with smooth scrolling
- * for CPU graph, Network up/down graph, RAM progress bar, and all mounted disk progress bars. */
+ * Reads shared 60s CPU/Net/RAM telemetry sampled by bar.c and scans mounted disks
+ * only while open; caps height with smooth scrolling. */
 #include "shell/shell.h"
 #include "shell/page.h"
 #include "common/util.h"
 #include "ui/surface.h"
 
-#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,7 +16,6 @@
 
 #define SYSMON_W 320
 #define SYSMON_MAX_H 520
-#define MAX_HIST 60
 #define MAX_DISKS 24
 
 typedef struct {
@@ -32,21 +30,6 @@ static int sm_scroll = 0;
 static int sm_content_h = 0;
 static int sm_view_h = SYSMON_MAX_H - PAGE_HDR_H;
 static uint64_t sm_last_ms = 0;
-
-/* Live telemetry (reset to zero every time popup opens) */
-static int cpu_hist[MAX_HIST];
-static double net_rx_hist[MAX_HIST];
-static double net_tx_hist[MAX_HIST];
-static int nhist = 0;
-
-static unsigned long long prev_cpu_tot = 0, prev_cpu_idl = 0;
-static unsigned long long prev_rx = 0, prev_tx = 0;
-static int has_prev_cpu = 0, has_prev_net = 0;
-
-static int cur_cpu_pct = 0;
-static double cur_rx_kbs = 0.0, cur_tx_kbs = 0.0;
-static double ram_used_gb = 0.0, ram_total_gb = 0.0;
-static int ram_pct = 0;
 
 static DiskEntry disks[MAX_DISKS];
 static int ndisks = 0;
@@ -109,110 +92,6 @@ sample_disks(void) {
     fclose(fp);
 }
 
-static void
-sample_all(void) {
-    /* CPU */
-    FILE* fp = fopen("/proc/stat", "r");
-    if (fp) {
-        unsigned long long u = 0, n = 0, s = 0, id = 0, io = 0, irq = 0, sirq = 0;
-        if (fscanf(fp, "cpu %llu %llu %llu %llu %llu %llu %llu",
-                   &u, &n, &s, &id, &io, &irq, &sirq) >= 4) {
-            unsigned long long idle = id + io;
-            unsigned long long total = u + n + s + idle + irq + sirq;
-            if (has_prev_cpu && total > prev_cpu_tot) {
-                unsigned long long dt = total - prev_cpu_tot;
-                unsigned long long di = idle - prev_cpu_idl;
-                cur_cpu_pct = (int) (100ULL * (dt - di) / dt);
-            }
-            prev_cpu_tot = total;
-            prev_cpu_idl = idle;
-            has_prev_cpu = 1;
-        }
-        fclose(fp);
-    }
-
-    /* Network */
-    fp = fopen("/proc/net/dev", "r");
-    if (fp) {
-        char line[256];
-        unsigned long long rx = 0, tx = 0;
-        int ln = 0;
-        while (fgets(line, sizeof(line), fp)) {
-            if (++ln <= 2) continue;
-            char* colon = strchr(line, ':');
-            if (!colon) continue;
-            *colon = '\0';
-            char* iface = line;
-            while (*iface && isspace((unsigned char) *iface)) iface++;
-            if (strcmp(iface, "lo") == 0) continue;
-            unsigned long long rbytes = 0, tbytes = 0, d = 0;
-            if (sscanf(colon + 1, "%llu %llu %llu %llu %llu %llu %llu %llu %llu",
-                       &rbytes, &d, &d, &d, &d, &d, &d, &d, &tbytes) >= 9) {
-                rx += rbytes;
-                tx += tbytes;
-            }
-        }
-        fclose(fp);
-        if (has_prev_net) {
-            cur_rx_kbs = (double) (rx >= prev_rx ? rx - prev_rx : 0) / 1024.0;
-            cur_tx_kbs = (double) (tx >= prev_tx ? tx - prev_tx : 0) / 1024.0;
-        }
-        prev_rx = rx;
-        prev_tx = tx;
-        has_prev_net = 1;
-    }
-
-    /* Push history point */
-    if (nhist < MAX_HIST) {
-        cpu_hist[nhist] = cur_cpu_pct;
-        net_rx_hist[nhist] = cur_rx_kbs;
-        net_tx_hist[nhist] = cur_tx_kbs;
-        nhist++;
-    } else {
-        memmove(cpu_hist, cpu_hist + 1, (MAX_HIST - 1) * sizeof(int));
-        memmove(net_rx_hist, net_rx_hist + 1, (MAX_HIST - 1) * sizeof(double));
-        memmove(net_tx_hist, net_tx_hist + 1, (MAX_HIST - 1) * sizeof(double));
-        cpu_hist[MAX_HIST - 1] = cur_cpu_pct;
-        net_rx_hist[MAX_HIST - 1] = cur_rx_kbs;
-        net_tx_hist[MAX_HIST - 1] = cur_tx_kbs;
-    }
-
-    /* RAM */
-    fp = fopen("/proc/meminfo", "r");
-    if (fp) {
-        unsigned long long mtot = 0, mavail = 0;
-        char line[128];
-        while (fgets(line, sizeof(line), fp)) {
-            if (strncmp(line, "MemTotal:", 9) == 0)
-                sscanf(line + 9, "%llu", &mtot);
-            else if (strncmp(line, "MemAvailable:", 13) == 0)
-                sscanf(line + 13, "%llu", &mavail);
-        }
-        fclose(fp);
-        if (mtot > 0) {
-            ram_total_gb = (double) mtot / (1024.0 * 1024.0);
-            ram_used_gb = (double) (mtot - mavail) / (1024.0 * 1024.0);
-            ram_pct = (int) (100ULL * (mtot - mavail) / mtot);
-        }
-    }
-
-    sample_disks();
-}
-
-static void
-reset_collection(void) {
-    nhist = 0;
-    has_prev_cpu = 0;
-    has_prev_net = 0;
-    cur_cpu_pct = 0;
-    cur_rx_kbs = 0.0;
-    cur_tx_kbs = 0.0;
-    sm_scroll = 0;
-    memset(cpu_hist, 0, sizeof(cpu_hist));
-    memset(net_rx_hist, 0, sizeof(net_rx_hist));
-    memset(net_tx_hist, 0, sizeof(net_tx_hist));
-}
-
 static int
 compute_content_height(void) {
     /* CPU graph (84) + Net graph (84) + RAM bar (44) + Disks header (20) + disks * 34 + pad */
@@ -254,8 +133,8 @@ static ShellPageDef sm_page_def = {
 static void
 sm_on_open(AshellCtx* ctx) {
     (void) ctx;
-    reset_collection();
-    sample_all();
+    sm_scroll = 0;
+    sample_disks();
     sm_last_ms = as_now_ms();
     sm_content_h = compute_content_height();
     int body_h = sm_content_h;
@@ -269,14 +148,14 @@ sm_on_open(AshellCtx* ctx) {
 static void
 sm_on_close(AshellCtx* ctx) {
     (void) ctx;
-    reset_collection();
+    sm_scroll = 0;
 }
 
 static void
 sm_on_tick(AshellCtx* ctx, uint64_t now) {
     if (now - sm_last_ms >= 1000) {
         sm_last_ms = now;
-        sample_all();
+        sample_disks();
         sm_content_h = compute_content_height();
         page_mark_dirty(ctx);
     }
@@ -359,6 +238,7 @@ static void
 sm_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
              int ox, int oy, int w, int h) {
     const as_theme* t = &ctx->theme;
+    const ShellSysStats* st = bar_sys_stats();
     int view_h = h;
     sm_view_h = view_h;
     int max_scroll = sm_content_h > view_h ? (sm_content_h - view_h) : 0;
@@ -371,7 +251,7 @@ sm_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
 
     /* 1. CPU Graph */
     char lbl[96];
-    snprintf(lbl, sizeof(lbl), "CPU  %d%%", cur_cpu_pct);
+    snprintf(lbl, sizeof(lbl), "CPU  %d%%", st->cpu_pct);
     as_draw_text(cr, lo, t->font_mono, t->font_xs, 1, t->fg_primary, pad, y, cw, lbl, NULL, NULL);
     y += 16;
 
@@ -379,13 +259,13 @@ sm_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
     as_fill_round_rect(cr, pad, y, cw, gh, 0, t->bg_canvas, t->border_subtle, 1.0);
     draw_graph_grid(cr, pad, y, cw, gh, t);
 
-    if (nhist >= 2) {
+    if (st->nhist >= 2) {
         as_cairo_set_rgb(cr, t->accent);
         cairo_set_line_width(cr, 1.5);
-        double step = (double) (cw - 2) / (double) (MAX_HIST - 1);
-        for (int i = 0; i < nhist; i++) {
-            double gx = pad + 1 + (MAX_HIST - nhist + i) * step;
-            double gy = y + gh - 2 - ((double) cpu_hist[i] / 100.0) * (gh - 4);
+        double step = (double) (cw - 2) / (double) (SHELL_SYS_HIST - 1);
+        for (int i = 0; i < st->nhist; i++) {
+            double gx = pad + 1 + (SHELL_SYS_HIST - st->nhist + i) * step;
+            double gy = y + gh - 2 - ((double) st->cpu_hist[i] / 100.0) * (gh - 4);
             if (i == 0) cairo_move_to(cr, gx, gy);
             else cairo_line_to(cr, gx, gy);
         }
@@ -401,8 +281,8 @@ sm_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
 
     /* 2. Network Up / Down Graph */
     char rxs[24], txs[24];
-    format_rate(cur_tx_kbs, txs, sizeof(txs));
-    format_rate(cur_rx_kbs, rxs, sizeof(rxs));
+    format_rate(st->net_tx_kbs, txs, sizeof(txs));
+    format_rate(st->net_rx_kbs, rxs, sizeof(rxs));
     as_draw_text(cr, lo, t->font_mono, t->font_xs, 1, t->fg_primary, pad, y, 60, "NET", NULL, NULL);
     as_draw_icon(cr, AS_ICON_UP, pad + 42, y + 1, 12, t->warning);
     as_draw_text(cr, lo, t->font_mono, t->font_xs, 0, t->warning, pad + 56, y, 76, txs, NULL, NULL);
@@ -413,27 +293,27 @@ sm_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
     as_fill_round_rect(cr, pad, y, cw, gh, 0, t->bg_canvas, t->border_subtle, 1.0);
     draw_graph_grid(cr, pad, y, cw, gh, t);
     double peak = 0.0;
-    for (int i = 0; i < nhist; i++) {
-        if (net_rx_hist[i] > peak) peak = net_rx_hist[i];
-        if (net_tx_hist[i] > peak) peak = net_tx_hist[i];
+    for (int i = 0; i < st->nhist; i++) {
+        if (st->net_rx_hist[i] > peak) peak = st->net_rx_hist[i];
+        if (st->net_tx_hist[i] > peak) peak = st->net_tx_hist[i];
     }
     double nmax = nice_net_scale(peak);
-    if (nhist >= 2) {
-        double step = (double) (cw - 2) / (double) (MAX_HIST - 1);
+    if (st->nhist >= 2) {
+        double step = (double) (cw - 2) / (double) (SHELL_SYS_HIST - 1);
         as_cairo_set_rgb(cr, t->brand);
         cairo_set_line_width(cr, 1.5);
-        for (int i = 0; i < nhist; i++) {
-            double gx = pad + 1 + (MAX_HIST - nhist + i) * step;
-            double gy = y + gh - 2 - (net_rx_hist[i] / nmax) * (gh - 4);
+        for (int i = 0; i < st->nhist; i++) {
+            double gx = pad + 1 + (SHELL_SYS_HIST - st->nhist + i) * step;
+            double gy = y + gh - 2 - (st->net_rx_hist[i] / nmax) * (gh - 4);
             if (i == 0) cairo_move_to(cr, gx, gy);
             else cairo_line_to(cr, gx, gy);
         }
         cairo_stroke(cr);
 
         as_cairo_set_rgb(cr, t->warning);
-        for (int i = 0; i < nhist; i++) {
-            double gx = pad + 1 + (MAX_HIST - nhist + i) * step;
-            double gy = y + gh - 2 - (net_tx_hist[i] / nmax) * (gh - 4);
+        for (int i = 0; i < st->nhist; i++) {
+            double gx = pad + 1 + (SHELL_SYS_HIST - st->nhist + i) * step;
+            double gy = y + gh - 2 - (st->net_tx_hist[i] / nmax) * (gh - 4);
             if (i == 0) cairo_move_to(cr, gx, gy);
             else cairo_line_to(cr, gx, gy);
         }
@@ -450,11 +330,12 @@ sm_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
     y += gh + 12;
 
     /* 3. RAM Progress Bar */
-    snprintf(lbl, sizeof(lbl), "RAM  %.1f / %.1fG  (%d%%)", ram_used_gb, ram_total_gb, ram_pct);
+    snprintf(lbl, sizeof(lbl), "RAM  %.1f / %.1fG  (%d%%)",
+             st->ram_used_gb, st->ram_total_gb, st->ram_pct);
     as_draw_text(cr, lo, t->font_mono, t->font_xs, 1, t->fg_primary, pad, y, cw, lbl, NULL, NULL);
     y += 16;
-    as_rgb rcol = ram_pct >= 85 ? t->urgent : (ram_pct >= 70 ? t->warning : t->accent);
-    draw_bar_progress(cr, pad, y, cw, 12, ram_pct, rcol, t);
+    as_rgb rcol = st->ram_pct >= 85 ? t->urgent : (st->ram_pct >= 70 ? t->warning : t->accent);
+    draw_bar_progress(cr, pad, y, cw, 12, st->ram_pct, rcol, t);
     y += 24;
 
     /* 4. Mounted Disks Progress Bars */

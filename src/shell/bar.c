@@ -105,6 +105,7 @@ typedef struct {
     char level[16];
     int bar_pct; /* -1 = none, 0..100 */
     int gfx_w;
+    int min_w;
     int nprims;
     ScriptDrawPrim prims[MAX_DRAW_PRIMS];
 } ScriptResult;
@@ -115,6 +116,7 @@ typedef struct {
     char click_cmd[256];
     int click_interval_ms;
     int interval_ms;
+    int min_w;
     int fd;
     pid_t pgid;
     uint64_t start_ms;
@@ -169,25 +171,20 @@ static ScriptSlot scripts[MAX_SCRIPT_SLOTS];
 static int nscripts = 0;
 static int script_max_w = 240;
 
-/* System stats */
+/* System stats (60s shared history for bar sparkline & sysmon popup) */
 static uint64_t last_stat_ms = 0;
 static unsigned long long prev_cpu_total = 0, prev_cpu_idle = 0;
 static unsigned long long prev_net_rx = 0, prev_net_tx = 0;
-static int stat_cpu_pct = 0;
-static int stat_ram_pct = 0;
+static int has_prev_cpu = 0, has_prev_net = 0;
+static ShellSysStats sys_stats;
 static int stat_disk_pct = 0;
 static double stat_disk_free_gb = 0.0;
-static double stat_net_rx_kbs = 0.0;
-static double stat_net_tx_kbs = 0.0;
 static unsigned int stat_kbd_leds = 0;
 static char stat_clock[32] = "00:00";
 
 #define BAR_HIST 20
 static int bar_island_style = 0;
 static int bar_sparkline = 0;
-static double bar_cpu_hist[BAR_HIST];
-static double bar_net_hist[BAR_HIST];
-static int bar_nhist = 0;
 
 static double
 bar_nice_net_scale(double peak_kbs) {
@@ -518,6 +515,11 @@ load_scripts_cfg(const AshellCtx* ctx) {
         if (iv < 500) iv = 500;
         if (iv > 60000) iv = 60000;
         s->interval_ms = iv;
+        snprintf(k, sizeof(k), "bar.script.%d.min_w", i);
+        int mw = as_cfg_get_int(&ctx->cfg, k, 0);
+        if (mw < 0) mw = 0;
+        if (mw > script_max_w) mw = script_max_w;
+        s->min_w = mw;
     }
     nscripts = cnt;
 }
@@ -531,7 +533,7 @@ load_modules_cfg(const AshellCtx* ctx) {
     bar_sparkline = as_cfg_get_bool(&ctx->cfg, "bar.sparkline", 0);
 
     const char* spec = as_cfg_get(&ctx->cfg, "bar.modules.right",
-                                  "kbd,net,tray,ime,sysmon,notify,clock");
+                                  "kbd,scripts,net,tray,ime,sysmon,notify,clock");
     char buf[512];
     snprintf(buf, sizeof(buf), "%s", spec);
     char* save = NULL;
@@ -886,6 +888,14 @@ parse_script_output(const char* raw, int max_w, ScriptResult* out) {
                 if (v > (double) max_w) v = (double) max_w;
                 tmp.gfx_w = (int) (v + 0.5);
             }
+        } else if (strcmp(key, "min_w") == 0) {
+            double v = 0;
+            p = jp_num(p, &v);
+            if (p) {
+                if (v < 0.0) v = 0.0;
+                if (v > (double) max_w) v = (double) max_w;
+                tmp.min_w = (int) (v + 0.5);
+            }
         } else if (strcmp(key, "draw") == 0) {
             if (*p != '[') return 0;
             p = jp_ws(p + 1);
@@ -1092,13 +1102,14 @@ sample_sys_stats(AshellCtx* ctx) {
                    &u, &n, &s, &id, &io, &irq, &sirq) >= 4) {
             unsigned long long idle = id + io;
             unsigned long long total = u + n + s + idle + irq + sirq;
-            if (prev_cpu_total > 0 && total > prev_cpu_total) {
+            if (has_prev_cpu && total > prev_cpu_total) {
                 unsigned long long dt = total - prev_cpu_total;
                 unsigned long long di = idle - prev_cpu_idle;
-                stat_cpu_pct = (int) (100ULL * (dt - di) / dt);
+                sys_stats.cpu_pct = (int) (100ULL * (dt - di) / dt);
             }
             prev_cpu_total = total;
             prev_cpu_idle = idle;
+            has_prev_cpu = 1;
         }
         fclose(fp);
     }
@@ -1114,8 +1125,11 @@ sample_sys_stats(AshellCtx* ctx) {
                 sscanf(line + 13, "%llu", &mavail);
         }
         fclose(fp);
-        if (mtot > 0)
-            stat_ram_pct = (int) (100ULL * (mtot - mavail) / mtot);
+        if (mtot > 0) {
+            sys_stats.ram_total_gb = (double) mtot / (1024.0 * 1024.0);
+            sys_stats.ram_used_gb = (double) (mtot - mavail) / (1024.0 * 1024.0);
+            sys_stats.ram_pct = (int) (100ULL * (mtot - mavail) / mtot);
+        }
     }
 
     const char* dpath = as_cfg_get(&ctx->cfg, "bar.disk.paths", "/");
@@ -1147,23 +1161,30 @@ sample_sys_stats(AshellCtx* ctx) {
             }
         }
         fclose(fp);
-        if (prev_net_rx > 0 || prev_net_tx > 0) {
-            stat_net_rx_kbs = (double) (rx >= prev_net_rx ? rx - prev_net_rx : 0) / 1024.0;
-            stat_net_tx_kbs = (double) (tx >= prev_net_tx ? tx - prev_net_tx : 0) / 1024.0;
+        if (has_prev_net) {
+            sys_stats.net_rx_kbs = (double) (rx >= prev_net_rx ? rx - prev_net_rx : 0) / 1024.0;
+            sys_stats.net_tx_kbs = (double) (tx >= prev_net_tx ? tx - prev_net_tx : 0) / 1024.0;
         }
         prev_net_rx = rx;
         prev_net_tx = tx;
+        has_prev_net = 1;
     }
 
-    if (bar_nhist < BAR_HIST) {
-        bar_cpu_hist[bar_nhist] = (double) stat_cpu_pct;
-        bar_net_hist[bar_nhist] = stat_net_rx_kbs + stat_net_tx_kbs;
-        bar_nhist++;
+    if (sys_stats.nhist < SHELL_SYS_HIST) {
+        sys_stats.cpu_hist[sys_stats.nhist] = sys_stats.cpu_pct;
+        sys_stats.net_rx_hist[sys_stats.nhist] = sys_stats.net_rx_kbs;
+        sys_stats.net_tx_hist[sys_stats.nhist] = sys_stats.net_tx_kbs;
+        sys_stats.nhist++;
     } else {
-        memmove(bar_cpu_hist, bar_cpu_hist + 1, sizeof(double) * (BAR_HIST - 1));
-        memmove(bar_net_hist, bar_net_hist + 1, sizeof(double) * (BAR_HIST - 1));
-        bar_cpu_hist[BAR_HIST - 1] = (double) stat_cpu_pct;
-        bar_net_hist[BAR_HIST - 1] = stat_net_rx_kbs + stat_net_tx_kbs;
+        memmove(sys_stats.cpu_hist, sys_stats.cpu_hist + 1,
+                sizeof(int) * (SHELL_SYS_HIST - 1));
+        memmove(sys_stats.net_rx_hist, sys_stats.net_rx_hist + 1,
+                sizeof(double) * (SHELL_SYS_HIST - 1));
+        memmove(sys_stats.net_tx_hist, sys_stats.net_tx_hist + 1,
+                sizeof(double) * (SHELL_SYS_HIST - 1));
+        sys_stats.cpu_hist[SHELL_SYS_HIST - 1] = sys_stats.cpu_pct;
+        sys_stats.net_rx_hist[SHELL_SYS_HIST - 1] = sys_stats.net_rx_kbs;
+        sys_stats.net_tx_hist[SHELL_SYS_HIST - 1] = sys_stats.net_tx_kbs;
     }
 }
 
@@ -1175,6 +1196,11 @@ shell_get_active_monitor_rect(const AshellCtx* ctx) {
         return active_mon;
     ShellMonRect r = {0, 0, 0, ctx ? ctx->sw : 0, ctx ? ctx->sh : 0};
     return r;
+}
+
+const ShellSysStats*
+bar_sys_stats(void) {
+    return &sys_stats;
 }
 
 static void
@@ -1311,6 +1337,98 @@ draw_sep(cairo_t* cr, int x, int h, as_rgb col) {
     cairo_stroke(cr);
 }
 
+static void
+format_net_compact(double kbs, char* out, size_t cap) {
+    if (kbs < 999.5) {
+        snprintf(out, cap, "%.0fK", kbs);
+        return;
+    }
+    double mbs = kbs / 1024.0;
+    if (mbs < 9.95) {
+        snprintf(out, cap, "%.1fM", mbs);
+    } else if (mbs < 999.5) {
+        snprintf(out, cap, "%.0fM", mbs);
+    } else {
+        double gbs = mbs / 1024.0;
+        if (gbs < 9.95)
+            snprintf(out, cap, "%.1fG", gbs);
+        else
+            snprintf(out, cap, "%.0fG", gbs);
+    }
+}
+
+static int
+render_script_slots(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
+                    int rx, int lx, int h, double fsz) {
+    const as_theme* t = &ctx->theme;
+    for (int i = nscripts - 1; i >= 0; i--) {
+        ScriptSlot* s = &scripts[i];
+        if (!s->has_res)
+            continue;
+        int gw = s->res.gfx_w;
+        if (gw < 0) gw = 0;
+        if (gw > script_max_w) gw = script_max_w;
+        int tw = 0, th = 0;
+        if (s->res.text[0])
+            as_measure_text(lo, t->font_mono, fsz, 0, s->res.text, &tw, &th);
+        if (gw <= 0 && tw <= 0)
+            continue;
+        int gap = (gw > 0 && tw > 0) ? 5 : 0;
+        int content_w = 5 + gw + gap + tw + 5;
+        int min_w = MAX(s->min_w, s->res.min_w);
+        int bw = MAX(content_w, min_w);
+        if (rx - bw <= lx + 40)
+            break;
+        rx -= bw;
+
+        as_rgb fg = resolve_slot_color(t, s->res.level, t->fg_primary);
+        int gx = rx + 5;
+        if (gw > 0 && s->res.nprims > 0) {
+            cairo_save(cr);
+            cairo_rectangle(cr, gx, 0, gw, h - 1);
+            cairo_clip(cr);
+            cairo_translate(cr, gx, 0);
+            for (int k = 0; k < s->res.nprims; k++) {
+                const ScriptDrawPrim* pr = &s->res.prims[k];
+                as_rgb pc = resolve_slot_color(t, pr->col, fg);
+                as_cairo_set_rgb(cr, pc);
+                if (pr->kind == 'r') {
+                    cairo_rectangle(cr, pr->a, pr->b, pr->c, pr->d);
+                    if (pr->fill) {
+                        cairo_fill(cr);
+                    } else {
+                        cairo_set_line_width(cr, pr->lw > 0.1f ? pr->lw : 1.0);
+                        cairo_stroke(cr);
+                    }
+                } else if (pr->kind == 'l') {
+                    cairo_set_line_width(cr, pr->lw > 0.1f ? pr->lw : 1.0);
+                    cairo_move_to(cr, pr->a, pr->b);
+                    cairo_line_to(cr, pr->c, pr->d);
+                    cairo_stroke(cr);
+                }
+            }
+            cairo_restore(cr);
+        }
+        if (s->res.text[0]) {
+            as_draw_text(cr, lo, t->font_mono, fsz, 0, fg,
+                         gx + gw + gap, (h - th) * 0.5, 0, s->res.text, NULL, NULL);
+        }
+        if (s->res.bar_pct >= 0) {
+            as_rgb bc = s->res.level[0] ? fg : t->accent;
+            int bar_w = (bw * s->res.bar_pct) / 100;
+            if (bar_w > 0) {
+                as_cairo_set_rgb(cr, bc);
+                cairo_rectangle(cr, rx, h - 3, bar_w, 2);
+                cairo_fill(cr);
+            }
+        }
+        if (s->click_cmd[0])
+            add_hitbox(rx, 0, bw, h, HitScript, (unsigned long) i);
+        draw_sep(cr, rx, h, t->border_subtle);
+    }
+    return rx;
+}
+
 static int
 render_right_module(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
                     const char* mod, int rx, int h, double fsz, int* new_tray_x) {
@@ -1388,75 +1506,90 @@ render_right_module(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
     }
     if (strcmp(mod, "net") == 0) {
         char txs[16], rxs[16];
-        if (stat_net_tx_kbs >= 1024.0)
-            snprintf(txs, sizeof(txs), "%.1fM", stat_net_tx_kbs / 1024.0);
-        else
-            snprintf(txs, sizeof(txs), "%.0fK", stat_net_tx_kbs);
-        if (stat_net_rx_kbs >= 1024.0)
-            snprintf(rxs, sizeof(rxs), "%.1fM", stat_net_rx_kbs / 1024.0);
-        else
-            snprintf(rxs, sizeof(rxs), "%.0fK", stat_net_rx_kbs);
+        format_net_compact(sys_stats.net_tx_kbs, txs, sizeof(txs));
+        format_net_compact(sys_stats.net_rx_kbs, rxs, sizeof(rxs));
 
-        int tw1 = 0, th1 = 0, tw2 = 0, th2 = 0;
+        int slot_w = 0, tw1 = 0, th1 = 0, tw2 = 0, th2 = 0;
+        as_measure_text(lo, t->font_mono, fsz, 0, "888K", &slot_w, NULL);
         as_measure_text(lo, t->font_mono, fsz, 0, txs, &tw1, &th1);
         as_measure_text(lo, t->font_mono, fsz, 0, rxs, &tw2, &th2);
+        int sw1 = (tw1 > slot_w) ? tw1 : slot_w;
+        int sw2 = (tw2 > slot_w) ? tw2 : slot_w;
         int asz = 11;
-        int show_sp = (bar_sparkline && bar_nhist >= 2);
+        int sp_n = MIN(sys_stats.nhist, BAR_HIST);
+        int show_sp = (bar_sparkline && sp_n >= 2);
         int sp_w = show_sp ? 30 : 0;
-        int bw = sp_w + 6 + asz + 2 + tw1 + 6 + asz + 2 + tw2 + 6;
+        int bw = sp_w + 6 + asz + 2 + sw1 + 6 + asz + 2 + sw2 + 6;
         rx -= bw;
 
         if (bar_island_style)
             as_fill_inner_shape(cr, rx + 1, 2, bw - 2, h - 5, t->inner_radius, t->inner_shape,
                                 t->bg_surface, t->border_subtle, 1.0);
         if (show_sp) {
+            double tmp[BAR_HIST];
             double peak = 0.0;
-            for (int i = 0; i < bar_nhist; i++) {
-                if (bar_net_hist[i] > peak)
-                    peak = bar_net_hist[i];
+            int off = sys_stats.nhist - sp_n;
+            for (int i = 0; i < sp_n; i++) {
+                tmp[i] = sys_stats.net_rx_hist[off + i] + sys_stats.net_tx_hist[off + i];
+                if (tmp[i] > peak)
+                    peak = tmp[i];
             }
-            as_draw_sparkline(cr, rx + 5, 3, 26, h - 7, bar_net_hist, bar_nhist,
+            as_draw_sparkline(cr, rx + 5, 3, 26, h - 7, tmp, sp_n,
                               bar_nice_net_scale(peak), t->brand, t->accent_soft);
         }
         int cx = rx + sp_w + 6;
         as_draw_icon(cr, AS_ICON_UP, cx, (h - asz) * 0.5, asz, t->warning);
         cx += asz + 2;
         as_draw_text(cr, lo, t->font_mono, fsz, 0, t->fg_secondary,
-                     cx, (h - th1) * 0.5, 0, txs, NULL, NULL);
-        cx += tw1 + 6;
+                     cx + (sw1 - tw1), (h - th1) * 0.5, 0, txs, NULL, NULL);
+        cx += sw1 + 6;
         as_draw_icon(cr, AS_ICON_DOWN, cx, (h - asz) * 0.5, asz, t->brand);
         cx += asz + 2;
         as_draw_text(cr, lo, t->font_mono, fsz, 0, t->fg_secondary,
-                     cx, (h - th2) * 0.5, 0, rxs, NULL, NULL);
+                     cx + (sw2 - tw2), (h - th2) * 0.5, 0, rxs, NULL, NULL);
         draw_sep(cr, rx, h, t->border_subtle);
         return rx;
     }
     if (strcmp(mod, "cpu") == 0 || strcmp(mod, "ram") == 0 ||
         strcmp(mod, "disk") == 0 || strcmp(mod, "sys") == 0) {
         char buf[64];
-        if (strcmp(mod, "cpu") == 0)
-            snprintf(buf, sizeof(buf), "C%2d%%", stat_cpu_pct);
-        else if (strcmp(mod, "ram") == 0)
-            snprintf(buf, sizeof(buf), "M%2d%%", stat_ram_pct);
-        else if (strcmp(mod, "disk") == 0)
+        const char* tmpl = NULL;
+        if (strcmp(mod, "cpu") == 0) {
+            snprintf(buf, sizeof(buf), "C%d%%", sys_stats.cpu_pct);
+            tmpl = "C100%";
+        } else if (strcmp(mod, "ram") == 0) {
+            snprintf(buf, sizeof(buf), "M%d%%", sys_stats.ram_pct);
+            tmpl = "M100%";
+        } else if (strcmp(mod, "disk") == 0) {
             snprintf(buf, sizeof(buf), "D%.0fG", stat_disk_free_gb);
-        else
-            snprintf(buf, sizeof(buf), "C%2d%% M%2d%%", stat_cpu_pct, stat_ram_pct);
-        int tw = 0, th = 0;
+        } else {
+            snprintf(buf, sizeof(buf), "C%d%% M%d%%", sys_stats.cpu_pct, sys_stats.ram_pct);
+            tmpl = "C100% M100%";
+        }
+        int tw = 0, th = 0, slot_w = 0;
         as_measure_text(lo, t->font_mono, fsz, 0, buf, &tw, &th);
-        int show_sp = (bar_sparkline && bar_nhist >= 2 &&
+        if (tmpl)
+            as_measure_text(lo, t->font_mono, fsz, 0, tmpl, &slot_w, NULL);
+        int sw = (tw > slot_w) ? tw : slot_w;
+        int sp_n = MIN(sys_stats.nhist, BAR_HIST);
+        int show_sp = (bar_sparkline && sp_n >= 2 &&
                        (strcmp(mod, "cpu") == 0 || strcmp(mod, "sys") == 0));
         int sp_w = show_sp ? 30 : 0;
-        int bw = sp_w + tw + 10;
+        int bw = sp_w + sw + 10;
         rx -= bw;
         if (bar_island_style)
             as_fill_inner_shape(cr, rx + 1, 2, bw - 2, h - 5, t->inner_radius, t->inner_shape,
                                 t->bg_surface, t->border_subtle, 1.0);
-        if (show_sp)
-            as_draw_sparkline(cr, rx + 5, 3, 26, h - 7, bar_cpu_hist, bar_nhist, 100.0,
+        if (show_sp) {
+            double tmp[BAR_HIST];
+            int off = sys_stats.nhist - sp_n;
+            for (int i = 0; i < sp_n; i++)
+                tmp[i] = (double) sys_stats.cpu_hist[off + i];
+            as_draw_sparkline(cr, rx + 5, 3, 26, h - 7, tmp, sp_n, 100.0,
                               t->accent, t->accent_soft);
+        }
         as_draw_text(cr, lo, t->font_mono, fsz, 0, t->fg_secondary,
-                     rx + sp_w + 5, (h - th) * 0.5, 0, buf, NULL, NULL);
+                     rx + sp_w + 5 + (sw - tw), (h - th) * 0.5, 0, buf, NULL, NULL);
         draw_sep(cr, rx, h, t->border_subtle);
         return rx;
     }
@@ -1611,75 +1744,20 @@ void bar_render(AshellCtx* ctx) {
     /* 4. Right: Pluggable Modules (rendered right-to-left in reverse order) */
     int rx = w;
     int new_tray_x = 0;
+    int scripts_rendered = 0;
     for (int i = nright_mods - 1; i >= 0; i--) {
-        rx = render_right_module(ctx, cr, lo, right_mods[i], rx, h, fsz, &new_tray_x);
+        if (strcmp(right_mods[i], "scripts") == 0) {
+            rx = render_script_slots(ctx, cr, lo, rx, lx, h, fsz);
+            scripts_rendered = 1;
+        } else {
+            rx = render_right_module(ctx, cr, lo, right_mods[i], rx, h, fsz, &new_tray_x);
+        }
         if (rx <= lx + 40)
             break;
     }
-    /* 4b. Configurable Status Script Slots (Protocol A: rect+line JSON / plain text) */
-    for (int i = nscripts - 1; i >= 0; i--) {
-        ScriptSlot* s = &scripts[i];
-        if (!s->has_res)
-            continue;
-        int gw = s->res.gfx_w;
-        if (gw < 0) gw = 0;
-        if (gw > script_max_w) gw = script_max_w;
-        int tw = 0, th = 0;
-        if (s->res.text[0])
-            as_measure_text(lo, t->font_mono, fsz, 0, s->res.text, &tw, &th);
-        if (gw <= 0 && tw <= 0)
-            continue;
-        int gap = (gw > 0 && tw > 0) ? 5 : 0;
-        int bw = 5 + gw + gap + tw + 5;
-        if (rx - bw <= lx + 40)
-            break;
-        rx -= bw;
-
-        as_rgb fg = resolve_slot_color(t, s->res.level, t->fg_primary);
-        int gx = rx + 5;
-        if (gw > 0 && s->res.nprims > 0) {
-            cairo_save(cr);
-            cairo_rectangle(cr, gx, 0, gw, h - 1);
-            cairo_clip(cr);
-            cairo_translate(cr, gx, 0);
-            for (int k = 0; k < s->res.nprims; k++) {
-                const ScriptDrawPrim* pr = &s->res.prims[k];
-                as_rgb pc = resolve_slot_color(t, pr->col, fg);
-                as_cairo_set_rgb(cr, pc);
-                if (pr->kind == 'r') {
-                    cairo_rectangle(cr, pr->a, pr->b, pr->c, pr->d);
-                    if (pr->fill) {
-                        cairo_fill(cr);
-                    } else {
-                        cairo_set_line_width(cr, pr->lw > 0.1f ? pr->lw : 1.0);
-                        cairo_stroke(cr);
-                    }
-                } else if (pr->kind == 'l') {
-                    cairo_set_line_width(cr, pr->lw > 0.1f ? pr->lw : 1.0);
-                    cairo_move_to(cr, pr->a, pr->b);
-                    cairo_line_to(cr, pr->c, pr->d);
-                    cairo_stroke(cr);
-                }
-            }
-            cairo_restore(cr);
-        }
-        if (s->res.text[0]) {
-            as_draw_text(cr, lo, t->font_mono, fsz, 0, fg,
-                         gx + gw + gap, (h - th) * 0.5, 0, s->res.text, NULL, NULL);
-        }
-        if (s->res.bar_pct >= 0) {
-            as_rgb bc = s->res.level[0] ? fg : t->accent;
-            int bar_w = (bw * s->res.bar_pct) / 100;
-            if (bar_w > 0) {
-                as_cairo_set_rgb(cr, bc);
-                cairo_rectangle(cr, rx, h - 3, bar_w, 2);
-                cairo_fill(cr);
-            }
-        }
-        if (s->click_cmd[0])
-            add_hitbox(rx, 0, bw, h, HitScript, (unsigned long) i);
-        draw_sep(cr, rx, h, t->border_subtle);
-    }
+    /* 4b. Backward compatibility: render scripts leftmost if omitted from bar.modules.right */
+    if (!scripts_rendered && rx > lx + 40)
+        rx = render_script_slots(ctx, cr, lo, rx, lx, h, fsz);
     if (new_tray_x > 0 && new_tray_x != bar_tray_pos_x) {
         bar_tray_pos_x = new_tray_x;
         tray_reposition(ctx);

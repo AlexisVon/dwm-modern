@@ -12,6 +12,20 @@
 
 #define AS_SOCK_MENU "menu.sock"
 #define MAX_SHELL_WINS 64
+#define SHELL_SYS_HIST 60
+
+typedef struct {
+    int cpu_pct;
+    int ram_pct;
+    double ram_used_gb;
+    double ram_total_gb;
+    double net_rx_kbs;
+    double net_tx_kbs;
+    int nhist;
+    int cpu_hist[SHELL_SYS_HIST];
+    double net_rx_hist[SHELL_SYS_HIST];
+    double net_tx_hist[SHELL_SYS_HIST];
+} ShellSysStats;
 
 typedef struct {
     int index;
@@ -90,6 +104,7 @@ int bar_plugin_fds(int* out_fds, int cap);
 int bar_next_timeout_ms(uint64_t now);
 void bar_plugin_on_readable(AshellCtx* ctx, int fd);
 ShellMonRect shell_get_active_monitor_rect(const AshellCtx* ctx);
+const ShellSysStats* bar_sys_stats(void);
 void bar_init(AshellCtx* ctx);
 void bar_reload(AshellCtx* ctx);
 void bar_tick(AshellCtx* ctx, uint64_t now);
