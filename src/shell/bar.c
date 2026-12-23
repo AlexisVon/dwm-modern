@@ -533,7 +533,7 @@ load_modules_cfg(const AshellCtx* ctx) {
     bar_sparkline = as_cfg_get_bool(&ctx->cfg, "bar.sparkline", 0);
 
     const char* spec = as_cfg_get(&ctx->cfg, "bar.modules.right",
-                                  "kbd,scripts,net,tray,ime,sysmon,notify,clock");
+                                  "kbd,scripts,tray,ime,sysmon,notify,clock");
     char buf[512];
     snprintf(buf, sizeof(buf), "%s", spec);
     char* save = NULL;
@@ -1381,6 +1381,10 @@ render_script_slots(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
             break;
         rx -= bw;
 
+        if (bar_island_style)
+            as_fill_inner_shape(cr, rx + 1, 2, bw - 2, h - 5, t->inner_radius, t->inner_shape,
+                                t->bg_surface, t->border_subtle, 1.0);
+
         as_rgb fg = resolve_slot_color(t, s->res.level, t->fg_primary);
         int gx = rx + 5;
         if (gw > 0 && s->res.nprims > 0) {
@@ -1424,7 +1428,8 @@ render_script_slots(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
         }
         if (s->click_cmd[0])
             add_hitbox(rx, 0, bw, h, HitScript, (unsigned long) i);
-        draw_sep(cr, rx, h, t->border_subtle);
+        if (!bar_island_style)
+            draw_sep(cr, rx, h, t->border_subtle);
     }
     return rx;
 }
@@ -1547,36 +1552,63 @@ render_right_module(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
         cx += asz + 2;
         as_draw_text(cr, lo, t->font_mono, fsz, 0, t->fg_secondary,
                      cx + (sw2 - tw2), (h - th2) * 0.5, 0, rxs, NULL, NULL);
-        draw_sep(cr, rx, h, t->border_subtle);
+        add_hitbox(rx, 0, bw, h, HitQuickSysmon, 0);
+        if (!bar_island_style)
+            draw_sep(cr, rx, h, t->border_subtle);
         return rx;
     }
     if (strcmp(mod, "cpu") == 0 || strcmp(mod, "ram") == 0 ||
         strcmp(mod, "disk") == 0 || strcmp(mod, "sys") == 0) {
-        char buf[64];
-        const char* tmpl = NULL;
-        if (strcmp(mod, "cpu") == 0) {
-            snprintf(buf, sizeof(buf), "C%d%%", sys_stats.cpu_pct);
-            tmpl = "C100%";
-        } else if (strcmp(mod, "ram") == 0) {
-            snprintf(buf, sizeof(buf), "M%d%%", sys_stats.ram_pct);
-            tmpl = "M100%";
-        } else if (strcmp(mod, "disk") == 0) {
-            snprintf(buf, sizeof(buf), "D%.0fG", stat_disk_free_gb);
+        int is_sys = (strcmp(mod, "sys") == 0);
+        int is_cpu = (strcmp(mod, "cpu") == 0);
+        int is_ram = (strcmp(mod, "ram") == 0);
+        const char* lbl1 = is_ram ? "RAM" : (is_cpu || is_sys ? "CPU" : "DSK");
+        char val1[24], val2[24];
+        const char* tmpl1 = is_cpu || is_ram || is_sys ? "100%" : "999G";
+        as_rgb col1 = t->fg_primary;
+        as_rgb col2 = t->fg_primary;
+
+        if (is_cpu || is_sys) {
+            snprintf(val1, sizeof(val1), "%d%%", sys_stats.cpu_pct);
+            if (sys_stats.cpu_pct >= 85) col1 = t->urgent;
+            else if (sys_stats.cpu_pct >= 70) col1 = t->warning;
+        } else if (is_ram) {
+            snprintf(val1, sizeof(val1), "%d%%", sys_stats.ram_pct);
+            if (sys_stats.ram_pct >= 85) col1 = t->urgent;
+            else if (sys_stats.ram_pct >= 70) col1 = t->warning;
         } else {
-            snprintf(buf, sizeof(buf), "C%d%% M%d%%", sys_stats.cpu_pct, sys_stats.ram_pct);
-            tmpl = "C100% M100%";
+            if (stat_disk_free_gb >= 1024.0)
+                snprintf(val1, sizeof(val1), "%.1fT", stat_disk_free_gb / 1024.0);
+            else
+                snprintf(val1, sizeof(val1), "%.0fG", stat_disk_free_gb);
+            if (stat_disk_pct >= 90) col1 = t->urgent;
+            else if (stat_disk_pct >= 75) col1 = t->warning;
         }
-        int tw = 0, th = 0, slot_w = 0;
-        as_measure_text(lo, t->font_mono, fsz, 0, buf, &tw, &th);
-        if (tmpl)
-            as_measure_text(lo, t->font_mono, fsz, 0, tmpl, &slot_w, NULL);
-        int sw = (tw > slot_w) ? tw : slot_w;
+
+        int lw1 = 0, lh1 = 0, vw1 = 0, vh1 = 0, tw1 = 0;
+        as_measure_text(lo, t->font_mono, fsz, 0, lbl1, &lw1, &lh1);
+        as_measure_text(lo, t->font_mono, fsz, 0, val1, &vw1, &vh1);
+        as_measure_text(lo, t->font_mono, fsz, 0, tmpl1, &tw1, NULL);
+        int sw1 = MAX(vw1, tw1);
+
+        int lw2 = 0, lh2 = 0, vw2 = 0, vh2 = 0, tw2 = 0, sw2 = 0;
+        if (is_sys) {
+            snprintf(val2, sizeof(val2), "%d%%", sys_stats.ram_pct);
+            if (sys_stats.ram_pct >= 85) col2 = t->urgent;
+            else if (sys_stats.ram_pct >= 70) col2 = t->warning;
+            as_measure_text(lo, t->font_mono, fsz, 0, "RAM", &lw2, &lh2);
+            as_measure_text(lo, t->font_mono, fsz, 0, val2, &vw2, &vh2);
+            as_measure_text(lo, t->font_mono, fsz, 0, "100%", &tw2, NULL);
+            sw2 = MAX(vw2, tw2);
+        }
+
         int sp_n = MIN(sys_stats.nhist, BAR_HIST);
-        int show_sp = (bar_sparkline && sp_n >= 2 &&
-                       (strcmp(mod, "cpu") == 0 || strcmp(mod, "sys") == 0));
+        int show_sp = (bar_sparkline && sp_n >= 2 && (is_cpu || is_sys));
         int sp_w = show_sp ? 30 : 0;
-        int bw = sp_w + sw + 10;
+        int body_w = lw1 + 3 + sw1 + (is_sys ? (6 + lw2 + 3 + sw2) : 0);
+        int bw = sp_w + 5 + body_w + 5;
         rx -= bw;
+
         if (bar_island_style)
             as_fill_inner_shape(cr, rx + 1, 2, bw - 2, h - 5, t->inner_radius, t->inner_shape,
                                 t->bg_surface, t->border_subtle, 1.0);
@@ -1588,9 +1620,24 @@ render_right_module(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
             as_draw_sparkline(cr, rx + 5, 3, 26, h - 7, tmp, sp_n, 100.0,
                               t->accent, t->accent_soft);
         }
-        as_draw_text(cr, lo, t->font_mono, fsz, 0, t->fg_secondary,
-                     rx + sp_w + 5 + (sw - tw), (h - th) * 0.5, 0, buf, NULL, NULL);
-        draw_sep(cr, rx, h, t->border_subtle);
+
+        int cx = rx + sp_w + 5;
+        as_draw_text(cr, lo, t->font_mono, fsz, 0, t->fg_muted,
+                     cx, (h - lh1) * 0.5, 0, lbl1, NULL, NULL);
+        cx += lw1 + 3;
+        as_draw_text(cr, lo, t->font_mono, fsz, 0, col1,
+                     cx + (sw1 - vw1), (h - vh1) * 0.5, 0, val1, NULL, NULL);
+        if (is_sys) {
+            cx += sw1 + 6;
+            as_draw_text(cr, lo, t->font_mono, fsz, 0, t->fg_muted,
+                         cx, (h - lh2) * 0.5, 0, "RAM", NULL, NULL);
+            cx += lw2 + 3;
+            as_draw_text(cr, lo, t->font_mono, fsz, 0, col2,
+                         cx + (sw2 - vw2), (h - vh2) * 0.5, 0, val2, NULL, NULL);
+        }
+        add_hitbox(rx, 0, bw, h, HitQuickSysmon, 0);
+        if (!bar_island_style)
+            draw_sep(cr, rx, h, t->border_subtle);
         return rx;
     }
     if (strcmp(mod, "reminder") == 0) {

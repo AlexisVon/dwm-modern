@@ -49,12 +49,24 @@ typedef struct {
     double fmin, fmax, fstep;
 } SettingItem;
 
-#define NUM_GROUPS 8
+typedef enum {
+    GRP_APPEARANCE = 0,
+    GRP_WINDOWS,
+    GRP_BAR,
+    GRP_SCRIPTS,
+    GRP_KEYS,
+    GRP_CLIP,
+    GRP_IME,
+    GRP_LOCK,
+    GRP_SERVICES,
+    NUM_GROUPS
+} SettingGroup;
 
 static const char* group_names[NUM_GROUPS] = {
     "Appearance",
     "Windows",
     "Bar & Notify",
+    "Bar Scripts",
     "Keybindings",
     "Clipboard",
     "Input Method",
@@ -62,70 +74,72 @@ static const char* group_names[NUM_GROUPS] = {
     "Services"};
 
 static const SettingItem setting_items[] = {
-    /* 0: Appearance & Desktop Wallpaper */
-    {0, "Theme Preset", "theme.name", CtrlCycle, {"gruvbox", "dark", "light", "nord", "catppuccin", "tokyo-night"}, 6, 0, 0, 0, 0, 0, 0},
-    {0, "Surface Style", "ui.surface_style", CtrlCycle, {"machined", "flat"}, 2, 0, 0, 0, 0, 0, 0},
-    {0, "Inner Shape", "ui.inner_shape", CtrlCycle, {"chamfer", "round", "rect"}, 3, 0, 0, 0, 0, 0, 0},
-    {0, "Inner Radius (px)", "ui.inner_radius", CtrlStepInt, {0}, 0, 0, 8, 1, 0, 0, 0},
-    {0, "Desktop Bg Mode", "wallpaper.mode", CtrlCycle, {"solid", "builtin_svg", "image", "dir_random"}, 4, 0, 0, 0, 0, 0, 0},
-    {0, "Current Bg", "__wp_next__", CtrlWallpaperCur, {"Next"}, 1, 0, 0, 0, 0, 0, 0},
-    {0, "Auto Rotate", "wallpaper.builtin_rotate", CtrlCycle, {"off", "cycle", "random"}, 3, 0, 0, 0, 0, 0, 0},
-    {0, "Desktop Bg Path", "wallpaper.path", CtrlPathInput, {""}, 1, 0, 0, 0, 0, 0, 0},
-    {0, "Desktop Bg Color", "wallpaper.color", CtrlCycle, {"#1D2021", "#282828", "#000000", "#0E1116"}, 4, 0, 0, 0, 0, 0, 0},
-    {0, "Rotate Interval (s)", "wallpaper.interval_sec", CtrlStepInt, {0}, 0, 0, 3600, 60, 0, 0, 0},
-    {0, "Rotate On Startup", "wallpaper.on_startup", CtrlCycle, {"true", "false"}, 2, 0, 0, 0, 0, 0, 0},
-    {0, "Cursor Theme", "cursor.theme", CtrlCursorTheme, {"Adwaita"}, 1, 0, 0, 0, 0, 0, 0},
-    {0, "Cursor Size (px)", "cursor.size", CtrlStepInt, {0}, 0, 16, 48, 4, 0, 0, 0},
+    /* Appearance & Desktop Wallpaper */
+    {GRP_APPEARANCE, "Theme Preset", "theme.name", CtrlCycle, {"gruvbox", "dark", "light", "nord", "catppuccin", "tokyo-night"}, 6, 0, 0, 0, 0, 0, 0},
+    {GRP_APPEARANCE, "Surface Style", "ui.surface_style", CtrlCycle, {"machined", "flat"}, 2, 0, 0, 0, 0, 0, 0},
+    {GRP_APPEARANCE, "Inner Shape", "ui.inner_shape", CtrlCycle, {"chamfer", "round", "rect"}, 3, 0, 0, 0, 0, 0, 0},
+    {GRP_APPEARANCE, "Inner Radius (px)", "ui.inner_radius", CtrlStepInt, {0}, 0, 0, 8, 1, 0, 0, 0},
+    {GRP_APPEARANCE, "Desktop Bg Mode", "wallpaper.mode", CtrlCycle, {"solid", "builtin_svg", "image", "dir_random"}, 4, 0, 0, 0, 0, 0, 0},
+    {GRP_APPEARANCE, "Current Bg", "__wp_next__", CtrlWallpaperCur, {"Next"}, 1, 0, 0, 0, 0, 0, 0},
+    {GRP_APPEARANCE, "Auto Rotate", "wallpaper.builtin_rotate", CtrlCycle, {"off", "cycle", "random"}, 3, 0, 0, 0, 0, 0, 0},
+    {GRP_APPEARANCE, "Desktop Bg Path", "wallpaper.path", CtrlPathInput, {""}, 1, 0, 0, 0, 0, 0, 0},
+    {GRP_APPEARANCE, "Desktop Bg Color", "wallpaper.color", CtrlCycle, {"#1D2021", "#282828", "#000000", "#0E1116"}, 4, 0, 0, 0, 0, 0, 0},
+    {GRP_APPEARANCE, "Rotate Interval (s)", "wallpaper.interval_sec", CtrlStepInt, {0}, 0, 0, 3600, 60, 0, 0, 0},
+    {GRP_APPEARANCE, "Rotate On Startup", "wallpaper.on_startup", CtrlCycle, {"true", "false"}, 2, 0, 0, 0, 0, 0, 0},
+    {GRP_APPEARANCE, "Cursor Theme", "cursor.theme", CtrlCursorTheme, {"Adwaita"}, 1, 0, 0, 0, 0, 0, 0},
+    {GRP_APPEARANCE, "Cursor Size (px)", "cursor.size", CtrlStepInt, {0}, 0, 16, 48, 4, 0, 0, 0},
 
-    /* 1: Windows & Workspaces */
-    {1, "Workspaces (Tags)", "wm.tags", CtrlStepInt, {0}, 0, 1, 12, 1, 0, 0, 0},
-    {1, "Border Width (px)", "wm.border_px", CtrlStepInt, {0}, 0, 0, 8, 1, 0, 0, 0},
-    {1, "Tile Gap (px)", "wm.gap_px", CtrlStepInt, {0}, 0, 0, 32, 2, 0, 0, 0},
-    {1, "Pin Above Fullscr", "wm.pin_above_fullscreen", CtrlCycle, {"false", "true"}, 2, 0, 0, 0, 0, 0, 0},
-    {1, "Tile Master Side", "wm.master_side", CtrlCycle, {"left", "right"}, 2, 0, 0, 0, 0, 0, 0},
+    /* Windows & Workspaces */
+    {GRP_WINDOWS, "Workspaces (Tags)", "wm.tags", CtrlStepInt, {0}, 0, 1, 12, 1, 0, 0, 0},
+    {GRP_WINDOWS, "Border Width (px)", "wm.border_px", CtrlStepInt, {0}, 0, 0, 8, 1, 0, 0, 0},
+    {GRP_WINDOWS, "Tile Gap (px)", "wm.gap_px", CtrlStepInt, {0}, 0, 0, 32, 2, 0, 0, 0},
+    {GRP_WINDOWS, "Pin Above Fullscr", "wm.pin_above_fullscreen", CtrlCycle, {"false", "true"}, 2, 0, 0, 0, 0, 0, 0},
+    {GRP_WINDOWS, "Tile Master Side", "wm.master_side", CtrlCycle, {"left", "right"}, 2, 0, 0, 0, 0, 0, 0},
 
-    /* 2: Bar & Notifications */
-    {2, "Bar Height (px)", "bar.height", CtrlStepInt, {0}, 0, 18, 36, 2, 0, 0, 0},
-    {2, "Bar Position", "bar.position", CtrlCycle, {"top", "bottom"}, 2, 0, 0, 0, 0, 0, 0},
-    {2, "Bar Island Style", "bar.island_style", CtrlCycle, {"false", "true"}, 2, 0, 0, 0, 0, 0, 0},
-    {2, "Bar Sparkline", "bar.sparkline", CtrlCycle, {"false", "true"}, 2, 0, 0, 0, 0, 0, 0},
-    {2, "Window Tab Policy", "bar.tab_policy", CtrlCycle, {"auto_mf", "always", "title_only"}, 3, 0, 0, 0, 0, 0, 0},
-    {2, "Calendar Week Start", "calendar.week_start", CtrlCycle, {"monday", "sunday"}, 2, 0, 0, 0, 0, 0, 0},
-    {2, "Max Notifications", "notify.max", CtrlStepInt, {0}, 0, 1, 8, 1, 0, 0, 0},
-    {2, "Notify Timeout ms", "notify.timeout_ms", CtrlStepInt, {0}, 0, 2000, 15000, 1000, 0, 0, 0},
-    {2, "Status Scripts", "bar.scripts.count", CtrlStepInt, {0}, 0, 0, 8, 1, 0, 0, 0},
+    /* Bar & Notifications */
+    {GRP_BAR, "Bar Height (px)", "bar.height", CtrlStepInt, {0}, 0, 18, 36, 2, 0, 0, 0},
+    {GRP_BAR, "Bar Position", "bar.position", CtrlCycle, {"top", "bottom"}, 2, 0, 0, 0, 0, 0, 0},
+    {GRP_BAR, "Bar Island Style", "bar.island_style", CtrlCycle, {"false", "true"}, 2, 0, 0, 0, 0, 0, 0},
+    {GRP_BAR, "Bar Sparkline", "bar.sparkline", CtrlCycle, {"false", "true"}, 2, 0, 0, 0, 0, 0, 0},
+    {GRP_BAR, "Window Tab Policy", "bar.tab_policy", CtrlCycle, {"auto_mf", "always", "title_only"}, 3, 0, 0, 0, 0, 0, 0},
+    {GRP_BAR, "Calendar Week Start", "calendar.week_start", CtrlCycle, {"monday", "sunday"}, 2, 0, 0, 0, 0, 0, 0},
+    {GRP_BAR, "Max Notifications", "notify.max", CtrlStepInt, {0}, 0, 1, 8, 1, 0, 0, 0},
+    {GRP_BAR, "Notify Timeout ms", "notify.timeout_ms", CtrlStepInt, {0}, 0, 2000, 15000, 1000, 0, 0, 0},
 
-    /* 3: Keybindings */
-    {3, "Reload Config Now", "__reload__", CtrlAction, {"Reload"}, 1, 0, 0, 0, 0, 0, 0},
+    /* Bar Scripts */
+    {GRP_SCRIPTS, "Status Scripts", "bar.scripts.count", CtrlStepInt, {0}, 0, 0, 8, 1, 0, 0, 0},
 
-    /* 4: Clipboard & Shot */
-    {4, "Shot Dim Factor", "shot.mask.dim_factor", CtrlStepFloat, {0}, 0, 0, 0, 0, 0.20, 0.80, 0.05},
-    {4, "Clear RAM History", "__clear_clip__", CtrlAction, {"Clear"}, 1, 0, 0, 0, 0, 0, 0},
+    /* Keybindings */
+    {GRP_KEYS, "Reload Config Now", "__reload__", CtrlAction, {"Reload"}, 1, 0, 0, 0, 0, 0, 0},
 
-    /* 5: Input Method (syncs fcitx5) */
-    {5, "IME Orientation", "ime.orientation", CtrlCycle, {"horizontal", "vertical"}, 2, 0, 0, 0, 0, 0, 0},
-    {5, "IME Page Size", "ime.page_size", CtrlStepInt, {0}, 0, 3, 9, 1, 0, 0, 0},
+    /* Clipboard & Shot */
+    {GRP_CLIP, "Shot Dim Factor", "shot.mask.dim_factor", CtrlStepFloat, {0}, 0, 0, 0, 0, 0.20, 0.80, 0.05},
+    {GRP_CLIP, "Clear RAM History", "__clear_clip__", CtrlAction, {"Clear"}, 1, 0, 0, 0, 0, 0, 0},
 
-    /* 6: Lock & Default Apps (writes ~/.config/mimeapps.list) */
-    {6, "Idle Lock (sec)", "lock.idle_sec", CtrlStepInt, {0}, 0, 0, 1800, 60, 0, 0, 0},
-    {6, "Lock Bg Mode", "lock.wallpaper.mode", CtrlCycle, {"follow", "solid", "builtin_svg", "image", "dir_random"}, 5, 0, 0, 0, 0, 0, 0},
-    {6, "Lock Bg Path", "lock.wallpaper.path", CtrlPathInput, {""}, 1, 0, 0, 0, 0, 0, 0},
-    {6, "Lock Bg Color", "lock.wallpaper.color", CtrlCycle, {"#1D2021", "#282828", "#000000", "#0E1116"}, 4, 0, 0, 0, 0, 0, 0},
-    {6, "Default Terminal", "app.terminal", CtrlCycle, {"dwm-st", "alacritty", "kitty"}, 3, 0, 0, 0, 0, 0, 0},
-    {6, "Terminal Scrollback", "st.scrollback_lines", CtrlStepInt, {0}, 0, 500, 20000, 500, 0, 0, 0},
-    {6, "Default Browser", "app.browser", CtrlCycle, {"firefox", "chromium"}, 2, 0, 0, 0, 0, 0, 0},
-    {6, "Default Files", "app.files", CtrlCycle, {"pcmanfm", "thunar"}, 2, 0, 0, 0, 0, 0, 0},
+    /* Input Method (syncs fcitx5) */
+    {GRP_IME, "IME Orientation", "ime.orientation", CtrlCycle, {"horizontal", "vertical"}, 2, 0, 0, 0, 0, 0, 0},
+    {GRP_IME, "IME Page Size", "ime.page_size", CtrlStepInt, {0}, 0, 3, 9, 1, 0, 0, 0},
 
-    /* 7: Attached Services (supervised by dwm-core) */
-    {7, "Attached Services", "svc.attached.count", CtrlStepInt, {0}, 0, 0, 16, 1, 0, 0, 0},
-    {7, "Refresh Status", "__svc_refresh__", CtrlAction, {"Refresh"}, 1, 0, 0, 0, 0, 0, 0},
+    /* Lock & Default Apps (writes ~/.config/mimeapps.list) */
+    {GRP_LOCK, "Idle Lock (sec)", "lock.idle_sec", CtrlStepInt, {0}, 0, 0, 1800, 60, 0, 0, 0},
+    {GRP_LOCK, "Lock Bg Mode", "lock.wallpaper.mode", CtrlCycle, {"follow", "solid", "builtin_svg", "image", "dir_random"}, 5, 0, 0, 0, 0, 0, 0},
+    {GRP_LOCK, "Lock Bg Path", "lock.wallpaper.path", CtrlPathInput, {""}, 1, 0, 0, 0, 0, 0, 0},
+    {GRP_LOCK, "Lock Bg Color", "lock.wallpaper.color", CtrlCycle, {"#1D2021", "#282828", "#000000", "#0E1116"}, 4, 0, 0, 0, 0, 0, 0},
+    {GRP_LOCK, "Default Terminal", "app.terminal", CtrlCycle, {"dwm-st", "alacritty", "kitty"}, 3, 0, 0, 0, 0, 0, 0},
+    {GRP_LOCK, "Terminal Scrollback", "st.scrollback_lines", CtrlStepInt, {0}, 0, 500, 20000, 500, 0, 0, 0},
+    {GRP_LOCK, "Default Browser", "app.browser", CtrlCycle, {"firefox", "chromium"}, 2, 0, 0, 0, 0, 0, 0},
+    {GRP_LOCK, "Default Files", "app.files", CtrlCycle, {"pcmanfm", "thunar"}, 2, 0, 0, 0, 0, 0, 0},
+
+    /* Attached Services (supervised by dwm-core) */
+    {GRP_SERVICES, "Attached Services", "svc.attached.count", CtrlStepInt, {0}, 0, 0, 16, 1, 0, 0, 0},
+    {GRP_SERVICES, "Refresh Status", "__svc_refresh__", CtrlAction, {"Refresh"}, 1, 0, 0, 0, 0, 0, 0},
 };
 
 typedef struct {
     int x, y, w, h;
     int item_idx;
     int dir; /* -1, 0, +1 */
-    int dyn_kind; /* 0=static, 1..5=script slots, 10=kb_add, 11=kb_del, 20..24=ime, 30..31=first_run, 41..44=svc fields, 45..47=svc start/stop/restart */
+    int dyn_kind; /* 0=static, 1..5=script slots, 6=script_up, 7=script_down, 8=script_min_w, 9=bar_mod_toggle, 10=kb_add, 11=kb_del, 20..24=ime, 30..31=first_run, 41..44=svc fields, 45..47=svc start/stop/restart */
     int slot_idx;
     int sub_idx;
 } BtnRect;
@@ -845,6 +859,112 @@ render_first_run(as_surface* s) {
     as_surface_present(s);
 }
 
+static const char* const bar_mod_keys[10] = {
+    "kbd", "scripts", "net", "cpu", "ram", "disk", "tray", "ime", "sysmon", "notify"};
+static const char* const bar_mod_labels[10] = {
+    "Kbd", "Scripts", "Net", "CPU", "RAM", "Disk", "Tray", "IME", "Sysmon", "Notify"};
+
+static int
+bar_mod_enabled(const char* list, const char* mod) {
+    if (!list || !mod || !mod[0])
+        return 0;
+    size_t mlen = strlen(mod);
+    const char* p = list;
+    while (*p) {
+        while (*p == ' ' || *p == '\t' || *p == ',')
+            p++;
+        const char* start = p;
+        while (*p && *p != ',')
+            p++;
+        const char* end = p;
+        while (end > start && (end[-1] == ' ' || end[-1] == '\t'))
+            end--;
+        if ((size_t) (end - start) == mlen && strncmp(start, mod, mlen) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static void
+toggle_bar_mod(const char* mod) {
+    const char* cur = as_cfg_get(&cfg, "bar.modules.right",
+                                 "kbd,scripts,tray,ime,sysmon,notify,clock");
+    int present[11] = {0};
+    char custom[16][64];
+    int ncustom = 0;
+
+    const char* p = cur;
+    while (*p) {
+        while (*p == ' ' || *p == '\t' || *p == ',')
+            p++;
+        const char* start = p;
+        while (*p && *p != ',')
+            p++;
+        const char* end = p;
+        while (end > start && (end[-1] == ' ' || end[-1] == '\t'))
+            end--;
+        size_t len = (size_t) (end - start);
+        if (len == 0 || len >= 64)
+            continue;
+        char tok[64];
+        memcpy(tok, start, len);
+        tok[len] = '\0';
+
+        int matched = 0;
+        for (int i = 0; i < 10; i++) {
+            if (strcmp(tok, bar_mod_keys[i]) == 0) {
+                present[i] = 1;
+                matched = 1;
+                break;
+            }
+        }
+        if (!matched && strcmp(tok, "clock") == 0) {
+            present[10] = 1;
+            matched = 1;
+        }
+        if (!matched && ncustom < 16)
+            snprintf(custom[ncustom++], sizeof(custom[0]), "%s", tok);
+    }
+
+    for (int i = 0; i < 10; i++) {
+        if (strcmp(mod, bar_mod_keys[i]) == 0) {
+            present[i] = !present[i];
+            break;
+        }
+    }
+
+    char out[512];
+    size_t pos = 0;
+    out[0] = '\0';
+    for (int i = 0; i < 10; i++) {
+        if (!present[i])
+            continue;
+        int n = snprintf(out + pos, sizeof(out) - pos, "%s%s",
+                         pos > 0 ? "," : "", bar_mod_keys[i]);
+        if (n < 0 || (size_t) n >= sizeof(out) - pos) {
+            pos = sizeof(out) - 1;
+            break;
+        }
+        pos += (size_t) n;
+    }
+    for (int i = 0; i < ncustom && pos < sizeof(out) - 1; i++) {
+        int n = snprintf(out + pos, sizeof(out) - pos, "%s%s",
+                         pos > 0 ? "," : "", custom[i]);
+        if (n < 0 || (size_t) n >= sizeof(out) - pos) {
+            pos = sizeof(out) - 1;
+            break;
+        }
+        pos += (size_t) n;
+    }
+    if (present[10] && pos < sizeof(out) - 1) {
+        int n = snprintf(out + pos, sizeof(out) - pos, "%sclock",
+                         pos > 0 ? "," : "");
+        if (n < 0 || (size_t) n >= sizeof(out) - pos)
+            out[sizeof(out) - 1] = '\0';
+    }
+    apply_setting("bar.modules.right", out);
+}
+
 static void
 render(as_surface* s) {
     if (first_run_mode) {
@@ -932,33 +1052,34 @@ render(as_surface* s) {
             nrows++;
     }
     int nscripts = 0;
-    if (active_group == 2)
+    if (active_group == GRP_SCRIPTS)
         nscripts = clamp_int(as_cfg_get_int(&cfg, "bar.scripts.count", 0), 0, 8);
     int nsvcs = 0;
-    if (active_group == 7)
+    if (active_group == GRP_SERVICES)
         nsvcs = clamp_int(as_cfg_get_int(&cfg, "svc.attached.count", 0), 0, 16);
     int nim_avail = 0;
-    if (active_group == 5 && fcitx_st.connected) {
+    if (active_group == GRP_IME && fcitx_st.connected) {
         for (int i = 0; i < fcitx_st.navail; i++) {
             if (!fcitx_im_is_enabled(fcitx_st.avail[i].name))
                 nim_avail++;
         }
     }
     int kb_h = 0;
-    if (active_group == 3) {
+    if (active_group == GRP_KEYS) {
         rebuild_kb_groups();
         kb_h = (kb_rec_active ? 42 : 0) + 6 + nkb_groups * 62;
     }
     int ime_h = 0;
-    if (active_group == 5) {
+    if (active_group == GRP_IME) {
         if (!fcitx_st.connected)
             ime_h = 46;
         else
             ime_h = 56 + 26 + fcitx_st.nenabled * 40 + 28 + ((nim_avail + 2) / 3) * 34;
     }
     int content_h = 4 + nrows * 48 +
-                    (active_group == 2 ? (nscripts * (26 + 5 * 48)) : 0) +
-                    (active_group == 7 ? (nsvcs * (32 + 4 * 48)) : 0) +
+                    (active_group == GRP_BAR ? (24 + 2 * 34) : 0) +
+                    (active_group == GRP_SCRIPTS ? (nscripts * (26 + 6 * 48)) : 0) +
+                    (active_group == GRP_SERVICES ? (nsvcs * (32 + 4 * 48)) : 0) +
                     kb_h + ime_h + 12;
     max_scroll = (content_h > view_h) ? (content_h - view_h) : 0;
     scroll_y = clamp_int(scroll_y, 0, max_scroll);
@@ -1079,21 +1200,74 @@ render(as_surface* s) {
         ry += 48;
     }
 
-    /* Dynamic Status Script Slots form in Bar & Notify group */
-    if (active_group == 2 && nscripts > 0) {
-        static const char* flabels[5] = {"Cmd", "Dir", "Interval (ms)", "Click Cmd", "Click Refresh"};
-        static const char* fsuffix[5] = {"cmd", "cwd", "interval_ms", "click", "click_interval_ms"};
-        static const char* fplace[5] = {"(click to set cmd, Tab)", "(click to set dir, Tab)",
-                                        "2000", "(optional click cmd, Tab)", "0"};
+    /* Right-bar module visibility toggles in Bar & Notify group */
+    if (active_group == GRP_BAR) {
+        if (ry + 20 >= CONTENT_Y && ry <= content_bottom) {
+            as_draw_text(cr, lo, t->font_ui, t->font_xs, 1, t->accent,
+                         rx + 4, ry + 4, rw - 8, "BAR MODULES", NULL, NULL);
+        }
+        ry += 24;
+        const char* mlist = as_cfg_get(&cfg, "bar.modules.right",
+                                       "kbd,scripts,tray,ime,sysmon,notify,clock");
+        int gap = 6;
+        int chip_w = (rw - 4 * gap) / 5;
+        int chip_h = 28;
+        for (int row = 0; row < 2; row++) {
+            if (ry + chip_h >= CONTENT_Y && ry <= content_bottom) {
+                for (int col = 0; col < 5; col++) {
+                    int m = row * 5 + col;
+                    int cx = rx + col * (chip_w + gap);
+                    int on = bar_mod_enabled(mlist, bar_mod_keys[m]);
+                    as_fill_inner_shape(cr, cx, ry, chip_w, chip_h, t->inner_radius,
+                                        t->inner_shape, on ? t->accent_soft : t->bg_surface,
+                                        on ? t->accent : t->border_subtle, 1.0);
+                    int tw = 0, th = 0;
+                    as_measure_text(lo, t->font_ui, t->font_sm, on, bar_mod_labels[m], &tw, &th);
+                    as_draw_text(cr, lo, t->font_ui, t->font_sm, on,
+                                 on ? t->fg_primary : t->fg_muted,
+                                 cx + (chip_w - tw) * 0.5, ry + (chip_h - th) * 0.5,
+                                 chip_w - 8, bar_mod_labels[m], NULL, NULL);
+                    if (nbtns < 512)
+                        btns[nbtns++] = (BtnRect){cx, ry, chip_w, chip_h, -1, 0, 9, m, 0};
+                }
+            }
+            ry += 34;
+        }
+    }
+
+    /* Dynamic Status Script Slots form in Bar Scripts group */
+    if (active_group == GRP_SCRIPTS && nscripts > 0) {
+        static const char* flabels[6] = {"Cmd", "Dir", "Interval (ms)",
+                                         "Click Cmd", "Click Refresh", "Min Size (px)"};
+        static const char* fsuffix[6] = {"cmd", "cwd", "interval_ms",
+                                         "click", "click_interval_ms", "min_w"};
+        static const char* fplace[6] = {"(click to set cmd, Tab)", "(click to set dir, Tab)",
+                                        "2000", "(optional click cmd, Tab)", "0", "0"};
         for (int si = 0; si < nscripts; si++) {
             if (ry + 22 >= CONTENT_Y && ry <= content_bottom) {
                 char hdr[48];
                 snprintf(hdr, sizeof(hdr), "Script #%d", si + 1);
                 as_draw_text(cr, lo, t->font_ui, t->font_sm, 1, t->accent,
-                             rx + 4, ry + 4, rw - 8, hdr, NULL, NULL);
+                             rx + 4, ry + 4, rw - 68, hdr, NULL, NULL);
+                if (nscripts > 1) {
+                    int by = ry + 2, bh = 20, bw = 24;
+                    int x_dn = rx + rw - bw;
+                    int x_up = x_dn - (bw + 4);
+                    as_fill_round_rect(cr, x_up, by, bw, bh, 0, t->bg_surface, t->border_strong, 1.0);
+                    as_draw_icon(cr, AS_ICON_UP, x_up + 6, by + 4, 12,
+                                 si > 0 ? t->fg_primary : t->fg_muted);
+                    if (si > 0 && nbtns < 512)
+                        btns[nbtns++] = (BtnRect){x_up, by, bw, bh, -1, 0, 6, si, 0};
+
+                    as_fill_round_rect(cr, x_dn, by, bw, bh, 0, t->bg_surface, t->border_strong, 1.0);
+                    as_draw_icon(cr, AS_ICON_DOWN, x_dn + 6, by + 4, 12,
+                                 si + 1 < nscripts ? t->fg_primary : t->fg_muted);
+                    if (si + 1 < nscripts && nbtns < 512)
+                        btns[nbtns++] = (BtnRect){x_dn, by, bw, bh, -1, 0, 7, si, 0};
+                }
             }
             ry += 26;
-            for (int f = 0; f < 5; f++) {
+            for (int f = 0; f < 6; f++) {
                 if (ry + 42 >= CONTENT_Y && ry <= content_bottom) {
                     char key[64];
                     snprintf(key, sizeof(key), "bar.script.%d.%s", si, fsuffix[f]);
@@ -1101,14 +1275,40 @@ render(as_surface* s) {
                     int by = ry + 6;
                     int bw = 228;
                     int bh = 30;
-                    int dkind = f + 1;
+                    int dkind = (f == 5) ? 8 : (f + 1);
 
                     as_fill_round_rect(cr, rx, ry, rw, 42, 0,
                                        t->bg_elevated, t->border_subtle, 1.0);
                     as_draw_text(cr, lo, t->font_ui, t->font_md, 0, t->fg_primary,
                                  rx + 12, ry + 12, rw - 240, flabels[f], NULL, NULL);
 
-                    if (dkind == 3 || dkind == 5) {
+                    if (dkind == 8) {
+                        int mw = clamp_int(as_cfg_get_int(&cfg, key, 0), 0, 240);
+                        char disp_mw[32];
+                        if (mw <= 0)
+                            snprintf(disp_mw, sizeof(disp_mw), "auto");
+                        else
+                            snprintf(disp_mw, sizeof(disp_mw), "%d px", mw);
+                        as_fill_inner_shape(cr, bx, by, 34, bh, t->inner_radius, t->inner_shape,
+                                            t->bg_surface, t->border_strong, 1.0);
+                        as_draw_text(cr, lo, t->font_mono, t->font_md, 1, t->fg_primary,
+                                     bx + 12, by + 5, 0, "-", NULL, NULL);
+                        if (nbtns < 512)
+                            btns[nbtns++] = (BtnRect){bx, by, 34, bh, -1, -1, 8, si, 0};
+
+                        int tw = 0, th = 0;
+                        as_measure_text(lo, t->font_mono, t->font_sm, 1, disp_mw, &tw, &th);
+                        as_draw_text(cr, lo, t->font_mono, t->font_sm, 1, t->fg_primary,
+                                     bx + 34 + (bw - 68 - tw) * 0.5, by + (bh - th) * 0.5, 0,
+                                     disp_mw, NULL, NULL);
+
+                        as_fill_inner_shape(cr, bx + bw - 34, by, 34, bh, t->inner_radius,
+                                            t->inner_shape, t->bg_surface, t->border_strong, 1.0);
+                        as_draw_text(cr, lo, t->font_mono, t->font_md, 1, t->fg_primary,
+                                     bx + bw - 22, by + 5, 0, "+", NULL, NULL);
+                        if (nbtns < 512)
+                            btns[nbtns++] = (BtnRect){bx + bw - 34, by, 34, bh, -1, +1, 8, si, 0};
+                    } else if (dkind == 3 || dkind == 5) {
                         const char* raw = as_cfg_get(&cfg, key, dkind == 3 ? "2000" : "0");
                         char disp_iv[32];
                         if (dkind == 5 && strcmp(raw, "0") == 0)
@@ -1151,7 +1351,7 @@ render(as_surface* s) {
                             hint_w = rw;
                         }
                     }
-                    if (nbtns < 512)
+                    if (dkind != 8 && nbtns < 512)
                         btns[nbtns++] = (BtnRect){bx, by, bw, bh, -1, 0, dkind, si, 0};
                 }
                 ry += 48;
@@ -1160,7 +1360,7 @@ render(as_surface* s) {
     }
 
     /* Group 7: Attached Services dynamic cards with live dwm-core status & controls */
-    if (active_group == 7 && nsvcs > 0) {
+    if (active_group == GRP_SERVICES && nsvcs > 0) {
         static const char* slabels[4] = {"Name", "Cmd", "Stop Cmd", "Delay (ms)"};
         static const char* ssuffix[4] = {"name", "cmd", "stop_cmd", "delay_ms"};
         static const char* splace[4] = {"(service name)", "(command to run, Tab)",
@@ -1274,7 +1474,7 @@ render(as_surface* s) {
     }
 
     /* Group 3: Keybindings grouped by action with live capture & conflict warning */
-    if (active_group == 3) {
+    if (active_group == GRP_KEYS) {
         int ky = ry + 6;
         if (kb_rec_active) {
             int has_conf = kb_rec_conflict[0] != '\0';
@@ -1335,7 +1535,7 @@ render(as_surface* s) {
     }
 
     /* Group 5: Native fcitx5 D-Bus controls */
-    if (active_group == 5) {
+    if (active_group == GRP_IME) {
         int iy = ry + 6;
         if (!fcitx_st.connected) {
             if (iy + 40 >= CONTENT_Y && iy <= content_bottom) {
@@ -1498,6 +1698,23 @@ render(as_surface* s) {
 }
 
 static void
+swap_script_slots(int a, int b) {
+    static const char* fields[6] = {"cmd", "cwd", "interval_ms", "click", "click_interval_ms", "min_w"};
+    for (int i = 0; i < 6; i++) {
+        char ka[64], kb[64];
+        char va[256], vb[256];
+        snprintf(ka, sizeof(ka), "bar.script.%d.%s", a, fields[i]);
+        snprintf(kb, sizeof(kb), "bar.script.%d.%s", b, fields[i]);
+        snprintf(va, sizeof(va), "%s", as_cfg_get(&cfg, ka, ""));
+        snprintf(vb, sizeof(vb), "%s", as_cfg_get(&cfg, kb, ""));
+        if (strcmp(va, vb) == 0)
+            continue;
+        apply_setting(ka, vb);
+        apply_setting(kb, va);
+    }
+}
+
+static void
 handle_click(Display* dpy, Window win, int x, int y) {
     if (first_run_mode) {
         for (int i = 0; i < nbtns; i++) {
@@ -1532,9 +1749,9 @@ handle_click(Display* dpy, Window win, int x, int y) {
                 edit_active = 0;
                 edit_err = 0;
                 clear_edit_cands();
-                if (g == 5)
+                if (g == GRP_IME)
                     fcitx_dbus_load(&fcitx_st);
-                else if (g == 7)
+                else if (g == GRP_SERVICES)
                     refresh_svc_status();
                 return;
             }
@@ -1663,6 +1880,36 @@ handle_click(Display* dpy, Window win, int x, int y) {
             clear_edit_cands();
             snprintf(edit_key, sizeof(edit_key), "%s", key);
             snprintf(edit_buf, sizeof(edit_buf), "%s", as_cfg_get(&cfg, key, ""));
+            return;
+        }
+        if (b->dyn_kind == 9 && b->slot_idx >= 0 && b->slot_idx < 10) {
+            edit_active = 0;
+            edit_err = 0;
+            clear_edit_cands();
+            toggle_bar_mod(bar_mod_keys[b->slot_idx]);
+            return;
+        }
+        if (b->dyn_kind == 6 || b->dyn_kind == 7) {
+            int nscripts = clamp_int(as_cfg_get_int(&cfg, "bar.scripts.count", 0), 0, 8);
+            int target = (b->dyn_kind == 6) ? (b->slot_idx - 1) : (b->slot_idx + 1);
+            if (b->slot_idx >= 0 && b->slot_idx < nscripts && target >= 0 && target < nscripts) {
+                edit_active = 0;
+                edit_err = 0;
+                clear_edit_cands();
+                swap_script_slots(b->slot_idx, target);
+            }
+            return;
+        }
+        if (b->dyn_kind == 8) {
+            char key[64], vbuf[32];
+            snprintf(key, sizeof(key), "bar.script.%d.min_w", b->slot_idx);
+            int cur = clamp_int(as_cfg_get_int(&cfg, key, 0), 0, 240);
+            int next = clamp_int(cur + b->dir * 8, 0, 240);
+            edit_active = 0;
+            edit_err = 0;
+            clear_edit_cands();
+            snprintf(vbuf, sizeof(vbuf), "%d", next);
+            apply_setting(key, vbuf);
             return;
         }
         if (b->dyn_kind >= 1 && b->dyn_kind <= 5) {
@@ -1797,7 +2044,7 @@ handle_click(Display* dpy, Window win, int x, int y) {
 int main(int argc, char* argv[]) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-v") == 0) {
-            puts("dwm-settings-0.1.0");
+            puts("dwm-settings-0.2.0");
             return EXIT_SUCCESS;
         } else if (strcmp(argv[i], "--first-run") == 0) {
             first_run_mode = 1;

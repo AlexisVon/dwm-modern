@@ -192,7 +192,7 @@ notify_dbus_handler(DBusConnection* conn, DBusMessage* msg, void* data) {
     AshellCtx* ctx = (AshellCtx*) data;
     if (dbus_message_is_method_call(msg, "org.freedesktop.Notifications", "GetServerInformation")) {
         DBusMessage* reply = dbus_message_new_method_return(msg);
-        const char *name = "dwm-shell", *vendor = "dwm-modern", *ver = "0.1.0", *spec = "1.2";
+        const char *name = "dwm-shell", *vendor = "dwm-modern", *ver = "0.2.0", *spec = "1.2";
         dbus_message_append_args(reply,
                                  DBUS_TYPE_STRING, &name, DBUS_TYPE_STRING, &vendor,
                                  DBUS_TYPE_STRING, &ver, DBUS_TYPE_STRING, &spec, DBUS_TYPE_INVALID);

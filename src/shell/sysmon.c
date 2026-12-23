@@ -4,7 +4,7 @@
 #include "shell/shell.h"
 #include "shell/page.h"
 #include "common/util.h"
-#include "ui/surface.h"
+#include "ui/widget.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -96,15 +96,6 @@ static int
 compute_content_height(void) {
     /* CPU graph (84) + Net graph (84) + RAM bar (44) + Disks header (20) + disks * 34 + pad */
     return 84 + 84 + 44 + 20 + (ndisks > 0 ? ndisks * 34 : 24) + 12;
-}
-
-static void
-draw_bar_progress(cairo_t* cr, int x, int y, int w, int h, int pct,
-                  as_rgb fill_col, const as_theme* t) {
-    as_fill_inner_shape(cr, x, y, w, h, t->inner_radius * 0.5, t->inner_shape,
-                        t->bg_canvas, t->border_subtle, 1.0);
-    as_draw_segmented_bar(cr, x + 2, y + 2, w - 4, h - 4, (double) pct, 5.0, 2.0,
-                          fill_col, t->bg_surface);
 }
 
 static void sm_on_open(AshellCtx* ctx);
@@ -271,12 +262,8 @@ sm_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
         }
         cairo_stroke(cr);
     }
-    {
-        int tw = 0;
-        as_measure_text(lo, t->font_mono, 9.5, 0, "100%", &tw, NULL);
-        as_draw_text(cr, lo, t->font_mono, 9.5, 0, t->fg_muted,
-                     pad + cw - tw - 4, y + 2, 0, "100%", NULL, NULL);
-    }
+    as_draw_text_anchored(cr, lo, t->font_mono, 9.5, 0, t->fg_muted,
+                          pad + cw - 4, y + 2, "tr", "100%");
     y += gh + 12;
 
     /* 2. Network Up / Down Graph */
@@ -321,11 +308,9 @@ sm_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
     }
     {
         char scl[24];
-        int tw = 0;
         format_scale_label(nmax, scl, sizeof(scl));
-        as_measure_text(lo, t->font_mono, 9.5, 0, scl, &tw, NULL);
-        as_draw_text(cr, lo, t->font_mono, 9.5, 0, t->fg_muted,
-                     pad + cw - tw - 4, y + 2, 0, scl, NULL, NULL);
+        as_draw_text_anchored(cr, lo, t->font_mono, 9.5, 0, t->fg_muted,
+                              pad + cw - 4, y + 2, "tr", scl);
     }
     y += gh + 12;
 
@@ -335,7 +320,7 @@ sm_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
     as_draw_text(cr, lo, t->font_mono, t->font_xs, 1, t->fg_primary, pad, y, cw, lbl, NULL, NULL);
     y += 16;
     as_rgb rcol = st->ram_pct >= 85 ? t->urgent : (st->ram_pct >= 70 ? t->warning : t->accent);
-    draw_bar_progress(cr, pad, y, cw, 12, st->ram_pct, rcol, t);
+    as_draw_progress_box(cr, t, pad, y, cw, 12, (double) st->ram_pct, rcol);
     y += 24;
 
     /* 4. Mounted Disks Progress Bars */
@@ -349,20 +334,12 @@ sm_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
         as_draw_text(cr, lo, t->font_mono, t->font_xs, 0, t->fg_primary, pad, y, cw, lbl, NULL, NULL);
         y += 15;
         as_rgb dcol = d->pct >= 90 ? t->urgent : (d->pct >= 75 ? t->warning : t->success);
-        draw_bar_progress(cr, pad, y, cw, 10, d->pct, dcol, t);
+        as_draw_progress_box(cr, t, pad, y, cw, 10, (double) d->pct, dcol);
         y += 19;
     }
 
     /* Thin right-edge scrollbar when content exceeds vertical limit */
-    if (sm_content_h > view_h) {
-        int sb_h = (view_h * view_h) / sm_content_h;
-        if (sb_h < 20) sb_h = 20;
-        int max_s = sm_content_h - view_h;
-        int sb_y = oy + ((view_h - sb_h) * sm_scroll) / (max_s > 0 ? max_s : 1);
-        as_cairo_set_rgb(cr, t->accent);
-        cairo_rectangle(cr, ox + w - 4, sb_y, 2, sb_h);
-        cairo_fill(cr);
-    }
+    as_draw_scrollbar(cr, t, ox + w - 4, oy, view_h, sm_content_h, sm_scroll);
 }
 
 void sysmon_init(AshellCtx* ctx) {

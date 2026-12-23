@@ -264,7 +264,7 @@ core_on_readable(AshellCtx* ctx) {
 int main(int argc, char* argv[]) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-v") == 0) {
-            puts("dwm-shell-0.1.0");
+            puts("dwm-shell-0.2.0");
             return EXIT_SUCCESS;
         }
     }

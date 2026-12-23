@@ -2178,7 +2178,7 @@ maybe_launch_first_run(void) {
 int main(int argc, char* argv[]) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-v") == 0) {
-            puts("dwm-core-0.1.0");
+            puts("dwm-core-0.2.0");
             return EXIT_SUCCESS;
         } else if (strcmp(argv[i], "--no-services") == 0) {
             services_enabled = 0;

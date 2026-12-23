@@ -13,7 +13,7 @@ COMMON_OBJ   = $(patsubst src/%.c,$(OBJ_DIR)/%.o,$(COMMON_SRC))
 LIBCOMMON    = $(LIB_DIR)/libdwmcommon.a
 
 # libdwmui.a (0-Alpha Cairo/Pango)
-UI_SRC       = src/ui/theme.c src/ui/surface.c src/ui/wallpaper_art.c
+UI_SRC       = src/ui/theme.c src/ui/surface.c src/ui/widget.c src/ui/wallpaper_art.c
 UI_OBJ       = $(patsubst src/%.c,$(OBJ_DIR)/%.o,$(UI_SRC))
 LIBUI        = $(LIB_DIR)/libdwmui.a
 

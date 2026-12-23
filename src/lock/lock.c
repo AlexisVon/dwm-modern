@@ -399,7 +399,7 @@ int main(int argc, char* argv[]) {
     int dry_check = 0;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-v") == 0) {
-            puts("dwm-lock-0.1.0");
+            puts("dwm-lock-0.2.0");
             return EXIT_SUCCESS;
         } else if (strcmp(argv[i], "--dry-check") == 0) {
             dry_check = 1;

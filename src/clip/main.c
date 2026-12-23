@@ -26,7 +26,7 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
     if (strcmp(argv[1], "-v") == 0) {
-        puts("dwm-clip-0.1.0");
+        puts("dwm-clip-0.2.0");
         return EXIT_SUCCESS;
     }
     if (strcmp(argv[1], "daemon") == 0)

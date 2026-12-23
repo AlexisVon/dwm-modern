@@ -1,10 +1,10 @@
 /* dwm-shell/script_popup.c - Unified 0-Alpha popup host for bar.script.<n>.click.
- * Supports plain text or Protocol A JSON (title/w/h/refresh_ms/level/text/draw[r|l])
+ * Supports plain text or Protocol A JSON (title/w/h/refresh_ms/level/blocks/draw[r|l|t]/text)
  * with independent refresh while open. */
 #include "shell/shell.h"
 #include "shell/page.h"
 #include "common/util.h"
-#include "ui/surface.h"
+#include "ui/widget.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -20,19 +20,45 @@
 #include <X11/keysym.h>
 
 #define POPUP_BUF_MAX 16384
-#define POPUP_MAX_PRIMS 64
+#define POPUP_MAX_PRIMS 128
+#define POPUP_MAX_BLOCKS 12
+#define POPUP_MAX_ITEMS 24
 #define POPUP_MIN_W 260
 #define POPUP_MAX_W 560
 #define POPUP_MIN_H 96
-#define POPUP_MAX_H 420
+#define POPUP_MAX_H 520
 #define POPUP_TIMEOUT_MS 3000
 
 typedef struct {
-    char kind; /* 'r' rect, 'l' line */
+    char kind; /* 'r' rect, 'l' line, 't' anchored text */
     float a, b, c, d, lw;
-    int fill;
+    int fill; /* for 't': bold */
     char col[16];
+    char text[96];
+    char size[8];
+    char anchor[4];
 } PopupDrawPrim;
+
+typedef struct {
+    char label[32];
+    char val_str[96];
+    char col[16];
+    double val;
+    int has_val_str;
+} PopupBlockItem;
+
+typedef struct {
+    char type[16]; /* progress/hbar/bars/spark/stat/kv/sep */
+    char label[64];
+    char value[96];
+    char col[16];
+    double pct;
+    double max_v;
+    int req_h;
+    int show_val;
+    int nitems;
+    PopupBlockItem items[POPUP_MAX_ITEMS];
+} PopupBlock;
 
 typedef struct {
     char title[96];
@@ -43,6 +69,8 @@ typedef struct {
     int refresh_ms; /* -1 unspecified, 0 disabled, >0 clamped 500..60000 */
     int nprims;
     PopupDrawPrim prims[POPUP_MAX_PRIMS];
+    int nblocks;
+    PopupBlock blocks[POPUP_MAX_BLOCKS];
     int gfx_h;
 } PopupResult;
 
@@ -251,6 +279,27 @@ jp_skip(const char* p, int depth) {
     return jp_num(p, NULL);
 }
 
+static double
+resolve_font_size(const as_theme* t, const char* sz) {
+    if (sz && strcmp(sz, "xs") == 0) return t->font_xs;
+    if (sz && strcmp(sz, "md") == 0) return t->font_md;
+    return t->font_sm;
+}
+
+static void
+format_item_num(double v, char* out, size_t cap) {
+    if (fabs(v - round(v)) < 1e-6) {
+        snprintf(out, cap, "%.0f", round(v));
+        return;
+    }
+    snprintf(out, cap, "%.2f", v);
+    size_t n = strlen(out);
+    while (n > 0 && out[n - 1] == '0')
+        out[--n] = '\0';
+    if (n > 0 && out[n - 1] == '.')
+        out[--n] = '\0';
+}
+
 static const char*
 jp_draw_obj(const char* p, PopupDrawPrim* prim, int* out_valid) {
     *out_valid = 0;
@@ -267,6 +316,8 @@ jp_draw_obj(const char* p, PopupDrawPrim* prim, int* out_valid) {
 
     float x = 0, y = 0, w = 0, h = 0;
     float x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+    int has_b = 0;
+    int bold = 0;
     char tstr[8] = "";
 
     for (;;) {
@@ -282,6 +333,15 @@ jp_draw_obj(const char* p, PopupDrawPrim* prim, int* out_valid) {
             p = jp_str(p, tstr, sizeof(tstr));
         } else if (strcmp(key, "c") == 0) {
             p = jp_str(p, prim->col, sizeof(prim->col));
+        } else if (strcmp(key, "s") == 0) {
+            p = jp_str(p, prim->text, sizeof(prim->text));
+        } else if (strcmp(key, "sz") == 0) {
+            p = jp_str(p, prim->size, sizeof(prim->size));
+        } else if (strcmp(key, "a") == 0) {
+            p = jp_str(p, prim->anchor, sizeof(prim->anchor));
+        } else if (strcmp(key, "b") == 0) {
+            has_b = 1;
+            p = jp_bool_or_int(p, &bold);
         } else if (strcmp(key, "f") == 0) {
             p = jp_bool_or_int(p, &prim->fill);
         } else if (strcmp(key, "x") == 0) {
@@ -341,8 +401,265 @@ jp_draw_obj(const char* p, PopupDrawPrim* prim, int* out_valid) {
         prim->c = x2;
         prim->d = y2;
         *out_valid = 1;
+    } else if (strcmp(tstr, "t") == 0 && prim->text[0] != '\0') {
+        prim->kind = 't';
+        prim->a = x;
+        prim->b = y;
+        prim->fill = has_b ? bold : 0;
+        *out_valid = 1;
     }
     return p;
+}
+
+static const char*
+jp_block_item(const char* p, PopupBlockItem* item) {
+    memset(item, 0, sizeof(*item));
+    p = jp_ws(p);
+    if (*p == '[') {
+        p = jp_ws(p + 1);
+        if (*p == ']') return p + 1;
+        int idx = 0;
+        for (;;) {
+            p = jp_ws(p);
+            if (idx == 0) {
+                p = jp_str(p, item->label, sizeof(item->label));
+            } else if (idx == 1) {
+                if (*p == '"') {
+                    p = jp_str(p, item->val_str, sizeof(item->val_str));
+                    item->has_val_str = 1;
+                } else {
+                    p = jp_num(p, &item->val);
+                }
+            } else if (idx == 2) {
+                p = jp_str(p, item->col, sizeof(item->col));
+            } else {
+                p = jp_skip(p, 3);
+            }
+            if (!p) return NULL;
+            idx++;
+            p = jp_ws(p);
+            if (*p == ',') {
+                p++;
+                continue;
+            }
+            if (*p == ']') return p + 1;
+            return NULL;
+        }
+    }
+    if (*p != '{')
+        return NULL;
+    p = jp_ws(p + 1);
+    if (*p == '}')
+        return p + 1;
+
+    for (;;) {
+        char key[16];
+        p = jp_str(p, key, sizeof(key));
+        if (!p) return NULL;
+        p = jp_ws(p);
+        if (*p != ':') return NULL;
+        p = jp_ws(p + 1);
+
+        if (strcmp(key, "l") == 0 || strcmp(key, "k") == 0) {
+            p = jp_str(p, item->label, sizeof(item->label));
+        } else if (strcmp(key, "c") == 0) {
+            p = jp_str(p, item->col, sizeof(item->col));
+        } else if (strcmp(key, "s") == 0) {
+            p = jp_str(p, item->val_str, sizeof(item->val_str));
+            item->has_val_str = 1;
+        } else if (strcmp(key, "v") == 0) {
+            if (*p == '"') {
+                p = jp_str(p, item->val_str, sizeof(item->val_str));
+                item->has_val_str = 1;
+            } else {
+                p = jp_num(p, &item->val);
+            }
+        } else {
+            p = jp_skip(p, 3);
+        }
+        if (!p) return NULL;
+        p = jp_ws(p);
+        if (*p == ',') {
+            p++;
+            continue;
+        }
+        if (*p == '}') return p + 1;
+        return NULL;
+    }
+}
+
+static const char*
+jp_block_obj(const char* p, PopupBlock* blk, int* out_valid) {
+    *out_valid = 0;
+    memset(blk, 0, sizeof(*blk));
+
+    p = jp_ws(p);
+    if (*p != '{')
+        return NULL;
+    p = jp_ws(p + 1);
+    if (*p == '}')
+        return p + 1;
+
+    for (;;) {
+        char key[24];
+        p = jp_str(p, key, sizeof(key));
+        if (!p) return NULL;
+        p = jp_ws(p);
+        if (*p != ':') return NULL;
+        p = jp_ws(p + 1);
+
+        if (strcmp(key, "type") == 0) {
+            p = jp_str(p, blk->type, sizeof(blk->type));
+        } else if (strcmp(key, "label") == 0) {
+            p = jp_str(p, blk->label, sizeof(blk->label));
+        } else if (strcmp(key, "value") == 0) {
+            p = jp_str(p, blk->value, sizeof(blk->value));
+        } else if (strcmp(key, "c") == 0) {
+            p = jp_str(p, blk->col, sizeof(blk->col));
+        } else if (strcmp(key, "pct") == 0) {
+            p = jp_num(p, &blk->pct);
+            if (p) {
+                if (blk->pct < 0.0) blk->pct = 0.0;
+                if (blk->pct > 100.0) blk->pct = 100.0;
+            }
+        } else if (strcmp(key, "max") == 0) {
+            p = jp_num(p, &blk->max_v);
+        } else if (strcmp(key, "h") == 0) {
+            double v = 0;
+            p = jp_num(p, &v);
+            if (p && v > 0.0) {
+                if (v > 120.0) v = 120.0;
+                blk->req_h = (int) (v + 0.5);
+            }
+        } else if (strcmp(key, "show_val") == 0) {
+            p = jp_bool_or_int(p, &blk->show_val);
+        } else if (strcmp(key, "values") == 0) {
+            if (*p != '[') return NULL;
+            p = jp_ws(p + 1);
+            if (*p == ']') {
+                p++;
+            } else {
+                for (;;) {
+                    double v = 0;
+                    p = jp_num(p, &v);
+                    if (!p) return NULL;
+                    if (blk->nitems < POPUP_MAX_ITEMS) {
+                        PopupBlockItem* it = &blk->items[blk->nitems++];
+                        memset(it, 0, sizeof(*it));
+                        it->val = v;
+                    }
+                    p = jp_ws(p);
+                    if (*p == ',') {
+                        p++;
+                        continue;
+                    }
+                    if (*p == ']') {
+                        p++;
+                        break;
+                    }
+                    return NULL;
+                }
+            }
+        } else if (strcmp(key, "items") == 0) {
+            if (*p != '[') return NULL;
+            p = jp_ws(p + 1);
+            if (*p == ']') {
+                p++;
+            } else {
+                for (;;) {
+                    PopupBlockItem it;
+                    p = jp_block_item(p, &it);
+                    if (!p) return NULL;
+                    if (blk->nitems < POPUP_MAX_ITEMS)
+                        blk->items[blk->nitems++] = it;
+                    p = jp_ws(p);
+                    if (*p == ',') {
+                        p++;
+                        continue;
+                    }
+                    if (*p == ']') {
+                        p++;
+                        break;
+                    }
+                    return NULL;
+                }
+            }
+        } else {
+            p = jp_skip(p, 2);
+        }
+        if (!p) return NULL;
+        p = jp_ws(p);
+        if (*p == ',') {
+            p++;
+            continue;
+        }
+        if (*p == '}') {
+            p++;
+            break;
+        }
+        return NULL;
+    }
+
+    if (blk->type[0])
+        *out_valid = 1;
+    return p;
+}
+
+static int
+block_chart_h(const PopupBlock* b, int def_h, int min_h) {
+    int ch = b->req_h > 0 ? b->req_h : def_h;
+    if (ch < min_h) ch = min_h;
+    if (ch > 120) ch = 120;
+    return ch;
+}
+
+static int
+block_has_labels(const PopupBlock* b) {
+    for (int i = 0; i < b->nitems; i++) {
+        if (b->items[i].label[0])
+            return 1;
+    }
+    return 0;
+}
+
+static int
+compute_block_h(const PopupBlock* b, int line_h) {
+    int has_hdr = (b->label[0] || b->value[0]) ? 16 : 0;
+    if (strcmp(b->type, "sep") == 0)
+        return 1;
+    if (strcmp(b->type, "progress") == 0)
+        return has_hdr + 14;
+    if (strcmp(b->type, "stat") == 0)
+        return (b->nitems > 0) ? 42 : 0;
+    if (strcmp(b->type, "bars") == 0)
+        return has_hdr + block_chart_h(b, 52, 28) + (block_has_labels(b) ? 14 : 0);
+    if (strcmp(b->type, "hbar") == 0)
+        return (b->nitems > 0) ? (has_hdr + b->nitems * 18) : 0;
+    if (strcmp(b->type, "spark") == 0)
+        return (b->nitems > 0) ? (has_hdr + block_chart_h(b, 44, 24)) : 0;
+    if (strcmp(b->type, "kv") == 0)
+        return b->nitems * line_h;
+    return 0;
+}
+
+static int
+compute_blocks_total_h(const PopupResult* r, int line_h) {
+    int total = 0;
+    int prev_sep = 0;
+    int seen = 0;
+    for (int i = 0; i < r->nblocks; i++) {
+        const PopupBlock* b = &r->blocks[i];
+        int bh = compute_block_h(b, line_h);
+        if (bh <= 0)
+            continue;
+        int is_sep = (strcmp(b->type, "sep") == 0);
+        if (seen)
+            total += (is_sep || prev_sep) ? 6 : 10;
+        total += bh;
+        prev_sep = is_sep;
+        seen = 1;
+    }
+    return seen ? (total + 8) : 0;
 }
 
 static void
@@ -358,24 +675,24 @@ copy_raw_text(const char* raw, char* out, size_t cap) {
 
 static int
 parse_popup_output(const char* raw, PopupResult* out) {
-    PopupResult tmp;
-    memset(&tmp, 0, sizeof(tmp));
-    tmp.refresh_ms = -1;
+    static PopupResult parse_tmp;
+    memset(&parse_tmp, 0, sizeof(parse_tmp));
+    parse_tmp.refresh_ms = -1;
 
     const char* p = jp_ws(raw);
     if (*p == '\0') {
-        *out = tmp;
+        *out = parse_tmp;
         return 0;
     }
     if (*p != '{') {
-        copy_raw_text(p, tmp.text, sizeof(tmp.text));
-        *out = tmp;
-        return tmp.text[0] != '\0';
+        copy_raw_text(p, parse_tmp.text, sizeof(parse_tmp.text));
+        *out = parse_tmp;
+        return parse_tmp.text[0] != '\0';
     }
 
     p = jp_ws(p + 1);
     if (*p == '}') {
-        *out = tmp;
+        *out = parse_tmp;
         return 0;
     }
     for (;;) {
@@ -387,37 +704,62 @@ parse_popup_output(const char* raw, PopupResult* out) {
         p = jp_ws(p + 1);
 
         if (strcmp(key, "title") == 0) {
-            p = jp_str(p, tmp.title, sizeof(tmp.title));
+            p = jp_str(p, parse_tmp.title, sizeof(parse_tmp.title));
         } else if (strcmp(key, "level") == 0) {
-            p = jp_str(p, tmp.level, sizeof(tmp.level));
+            p = jp_str(p, parse_tmp.level, sizeof(parse_tmp.level));
         } else if (strcmp(key, "text") == 0) {
-            p = jp_str(p, tmp.text, sizeof(tmp.text));
+            p = jp_str(p, parse_tmp.text, sizeof(parse_tmp.text));
         } else if (strcmp(key, "w") == 0) {
             double v = 0;
             p = jp_num(p, &v);
             if (p && v > 0.0) {
                 if (v > (double) POPUP_MAX_W) v = (double) POPUP_MAX_W;
-                tmp.req_w = (int) (v + 0.5);
+                parse_tmp.req_w = (int) (v + 0.5);
             }
         } else if (strcmp(key, "h") == 0) {
             double v = 0;
             p = jp_num(p, &v);
             if (p && v > 0.0) {
                 if (v > (double) POPUP_MAX_H) v = (double) POPUP_MAX_H;
-                tmp.req_h = (int) (v + 0.5);
+                parse_tmp.req_h = (int) (v + 0.5);
             }
         } else if (strcmp(key, "refresh_ms") == 0) {
             double v = 0;
             p = jp_num(p, &v);
             if (p) {
                 if (v <= 0.0) {
-                    tmp.refresh_ms = 0;
+                    parse_tmp.refresh_ms = 0;
                 } else if (v < 500.0) {
-                    tmp.refresh_ms = 500;
+                    parse_tmp.refresh_ms = 500;
                 } else if (v > 60000.0) {
-                    tmp.refresh_ms = 60000;
+                    parse_tmp.refresh_ms = 60000;
                 } else {
-                    tmp.refresh_ms = (int) (v + 0.5);
+                    parse_tmp.refresh_ms = (int) (v + 0.5);
+                }
+            }
+        } else if (strcmp(key, "blocks") == 0) {
+            if (*p != '[') goto fallback;
+            p = jp_ws(p + 1);
+            if (*p == ']') {
+                p++;
+            } else {
+                for (;;) {
+                    static PopupBlock blk;
+                    int valid = 0;
+                    p = jp_block_obj(p, &blk, &valid);
+                    if (!p) goto fallback;
+                    if (valid && parse_tmp.nblocks < POPUP_MAX_BLOCKS)
+                        parse_tmp.blocks[parse_tmp.nblocks++] = blk;
+                    p = jp_ws(p);
+                    if (*p == ',') {
+                        p++;
+                        continue;
+                    }
+                    if (*p == ']') {
+                        p++;
+                        break;
+                    }
+                    goto fallback;
                 }
             }
         } else if (strcmp(key, "draw") == 0) {
@@ -431,8 +773,8 @@ parse_popup_output(const char* raw, PopupResult* out) {
                     int valid = 0;
                     p = jp_draw_obj(p, &prim, &valid);
                     if (!p) goto fallback;
-                    if (valid && tmp.nprims < POPUP_MAX_PRIMS)
-                        tmp.prims[tmp.nprims++] = prim;
+                    if (valid && parse_tmp.nprims < POPUP_MAX_PRIMS)
+                        parse_tmp.prims[parse_tmp.nprims++] = prim;
                     p = jp_ws(p);
                     if (*p == ',') {
                         p++;
@@ -459,9 +801,12 @@ parse_popup_output(const char* raw, PopupResult* out) {
     }
 
     int max_y = 0;
-    for (int i = 0; i < tmp.nprims; i++) {
-        const PopupDrawPrim* pr = &tmp.prims[i];
-        float raw_bot = (pr->kind == 'r') ? (pr->b + pr->d) : (pr->b > pr->d ? pr->b : pr->d);
+    for (int i = 0; i < parse_tmp.nprims; i++) {
+        const PopupDrawPrim* pr = &parse_tmp.prims[i];
+        float raw_bot = 0.0f;
+        if (pr->kind == 'r') raw_bot = pr->b + pr->d;
+        else if (pr->kind == 'l') raw_bot = pr->b > pr->d ? pr->b : pr->d;
+        else if (pr->kind == 't') raw_bot = pr->b + 14.0f;
         if (!isfinite(raw_bot) || raw_bot < 0.0f)
             raw_bot = 0.0f;
         if (raw_bot > 4096.0f)
@@ -470,17 +815,17 @@ parse_popup_output(const char* raw, PopupResult* out) {
         if (bot > max_y)
             max_y = bot;
     }
-    tmp.gfx_h = (tmp.nprims > 0) ? (max_y + 8) : 0;
+    parse_tmp.gfx_h = (parse_tmp.nprims > 0) ? (max_y + 8) : 0;
 
-    *out = tmp;
-    return (tmp.text[0] != '\0' || tmp.nprims > 0);
+    *out = parse_tmp;
+    return (parse_tmp.text[0] != '\0' || parse_tmp.nprims > 0 || parse_tmp.nblocks > 0);
 
 fallback:
-    memset(&tmp, 0, sizeof(tmp));
-    tmp.refresh_ms = -1;
-    copy_raw_text(jp_ws(raw), tmp.text, sizeof(tmp.text));
-    *out = tmp;
-    return tmp.text[0] != '\0';
+    memset(&parse_tmp, 0, sizeof(parse_tmp));
+    parse_tmp.refresh_ms = -1;
+    copy_raw_text(jp_ws(raw), parse_tmp.text, sizeof(parse_tmp.text));
+    *out = parse_tmp;
+    return parse_tmp.text[0] != '\0';
 }
 
 static void
@@ -511,8 +856,11 @@ compute_popup_size(const PopupResult* r, int* out_w, int* out_h) {
             max_cols = cur_cols;
     }
 
-    int w = r->req_w > 0 ? r->req_w : (max_cols * 8 + 28);
-    int h = r->req_h > 0 ? r->req_h : (r->gfx_h + nlines * 18 + 24);
+    int auto_w = max_cols * 8 + 28;
+    if (r->nblocks > 0 && auto_w < 340)
+        auto_w = 340;
+    int w = r->req_w > 0 ? r->req_w : auto_w;
+    int h = r->req_h > 0 ? r->req_h : (compute_blocks_total_h(r, 18) + r->gfx_h + nlines * 18 + 24);
     if (w < POPUP_MIN_W) w = POPUP_MIN_W;
     if (w > POPUP_MAX_W) w = POPUP_MAX_W;
     if (h < POPUP_MIN_H) h = POPUP_MIN_H;
@@ -588,6 +936,113 @@ popup_on_close(AshellCtx* ctx) {
 }
 
 static void
+render_block(const as_theme* t, cairo_t* cr, PangoLayout* lo,
+             const PopupBlock* b, int x, int y, int cw, int line_h) {
+    int has_hdr = (b->label[0] || b->value[0]) ? 1 : 0;
+    if (has_hdr && strcmp(b->type, "stat") != 0 && strcmp(b->type, "sep") != 0 &&
+        strcmp(b->type, "kv") != 0) {
+        if (b->label[0])
+            as_draw_text(cr, lo, t->font_ui, t->font_sm, 0, t->fg_muted,
+                         x, y, cw, b->label, NULL, NULL);
+        if (b->value[0]) {
+            as_rgb vcol = resolve_color(t, b->col, t->fg_primary);
+            as_draw_text_anchored(cr, lo, t->font_mono, t->font_sm, 0, vcol,
+                                  x + cw, y, "tr", b->value);
+        }
+        y += 16;
+    }
+
+    if (strcmp(b->type, "sep") == 0) {
+        as_cairo_set_rgb(cr, t->border_subtle);
+        cairo_set_line_width(cr, 1.0);
+        cairo_move_to(cr, x, y + 0.5);
+        cairo_line_to(cr, x + cw, y + 0.5);
+        cairo_stroke(cr);
+        return;
+    }
+
+    if (strcmp(b->type, "progress") == 0) {
+        as_draw_progress_box(cr, t, x, y, cw, 14, b->pct,
+                             resolve_color(t, b->col, t->accent));
+        return;
+    }
+
+    if (strcmp(b->type, "stat") == 0 && b->nitems > 0) {
+        as_stat_card cards[POPUP_MAX_ITEMS];
+        char vbufs[POPUP_MAX_ITEMS][96];
+        for (int i = 0; i < b->nitems; i++) {
+            const PopupBlockItem* it = &b->items[i];
+            if (it->has_val_str) snprintf(vbufs[i], sizeof(vbufs[i]), "%s", it->val_str);
+            else format_item_num(it->val, vbufs[i], sizeof(vbufs[i]));
+            cards[i].label = it->label;
+            cards[i].value = vbufs[i];
+            cards[i].val_col = resolve_color(t, it->col, t->fg_primary);
+        }
+        as_draw_stat_cards(cr, lo, t, x, y, cw, 42, cards, b->nitems);
+        return;
+    }
+
+    if (strcmp(b->type, "bars") == 0) {
+        as_bar_item items[POPUP_MAX_ITEMS];
+        for (int i = 0; i < b->nitems; i++) {
+            const PopupBlockItem* it = &b->items[i];
+            items[i].val = it->val;
+            items[i].val_text = it->has_val_str ? it->val_str : NULL;
+            items[i].label = it->label;
+            items[i].col = resolve_color(t, it->col, t->accent);
+            items[i].is_err = (strcmp(it->col, "err") == 0);
+        }
+        as_draw_bar_chart(cr, lo, t, x, y, cw, block_chart_h(b, 52, 28),
+                          b->max_v, b->show_val, items, b->nitems);
+        return;
+    }
+
+    if (strcmp(b->type, "hbar") == 0 && b->nitems > 0) {
+        as_hbar_item items[POPUP_MAX_ITEMS];
+        for (int i = 0; i < b->nitems; i++) {
+            const PopupBlockItem* it = &b->items[i];
+            items[i].label = it->label;
+            items[i].val = it->val;
+            items[i].val_text = it->has_val_str ? it->val_str : NULL;
+            items[i].col = resolve_color(t, it->col, t->accent);
+        }
+        as_draw_hbar_list(cr, lo, t, x, y, cw, 18, b->max_v, items, b->nitems);
+        return;
+    }
+
+    if (strcmp(b->type, "spark") == 0 && b->nitems > 0) {
+        int ch = block_chart_h(b, 44, 24);
+        double vals[POPUP_MAX_ITEMS];
+        double vmax = b->max_v > 0.0 ? b->max_v : 0.0;
+        for (int i = 0; i < b->nitems; i++) {
+            vals[i] = b->items[i].val;
+            if (b->max_v <= 0.0 && vals[i] > vmax) vmax = vals[i];
+        }
+        if (vmax <= 0.0) vmax = 1.0;
+        as_rgb lc = resolve_color(t, b->col, t->accent);
+        as_fill_inner_shape(cr, x, y, cw, ch, t->inner_radius * 0.5,
+                            t->inner_shape, t->bg_canvas, t->border_subtle, 1.0);
+        as_draw_sparkline(cr, x + 2, y + 2, cw - 4, ch - 4, vals, b->nitems,
+                          vmax, lc, t->bg_surface);
+        return;
+    }
+
+    if (strcmp(b->type, "kv") == 0 && b->nitems > 0) {
+        as_kv_item items[POPUP_MAX_ITEMS];
+        char vbufs[POPUP_MAX_ITEMS][96];
+        for (int i = 0; i < b->nitems; i++) {
+            const PopupBlockItem* it = &b->items[i];
+            if (it->has_val_str) snprintf(vbufs[i], sizeof(vbufs[i]), "%s", it->val_str);
+            else format_item_num(it->val, vbufs[i], sizeof(vbufs[i]));
+            items[i].key = it->label;
+            items[i].value = vbufs[i];
+            items[i].val_col = resolve_color(t, it->col, t->fg_primary);
+        }
+        as_draw_kv_list(cr, lo, t, x, y, cw, line_h, items, b->nitems);
+    }
+}
+
+static void
 popup_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
                 int ox, int oy, int w, int h) {
     const as_theme* t = &ctx->theme;
@@ -610,6 +1065,7 @@ popup_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
     if (mh + 3 > line_h)
         line_h = mh + 3;
 
+    int blocks_h = compute_blocks_total_h(&cur_res, line_h);
     int nlines = 0;
     if (cur_res.text[0]) {
         nlines = 1;
@@ -618,7 +1074,7 @@ popup_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
                 nlines++;
         }
     }
-    content_h = 10 + cur_res.gfx_h + nlines * line_h + 12;
+    content_h = 10 + blocks_h + cur_res.gfx_h + nlines * line_h + 12;
     int max_scroll = content_h - h;
     if (max_scroll < 0)
         max_scroll = 0;
@@ -627,13 +1083,35 @@ popup_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
     if (scroll_y < 0)
         scroll_y = 0;
 
+    int cw = (content_h > h) ? (w - 28) : (w - 24);
+    if (cw < 40)
+        cw = 40;
+
+    int by = base_y - scroll_y;
+    int prev_sep = 0;
+    int seen_blk = 0;
+    for (int i = 0; i < cur_res.nblocks; i++) {
+        const PopupBlock* b = &cur_res.blocks[i];
+        int bh = compute_block_h(b, line_h);
+        if (bh <= 0)
+            continue;
+        int is_sep = (strcmp(b->type, "sep") == 0);
+        if (seen_blk)
+            by += (is_sep || prev_sep) ? 6 : 10;
+        if (by + bh >= oy && by <= oy + h)
+            render_block(t, cr, lo, b, base_x, by, cw, line_h);
+        by += bh;
+        prev_sep = is_sep;
+        seen_blk = 1;
+    }
+
     int gx = base_x;
-    int gy = base_y - scroll_y;
+    int gy = base_y - scroll_y + blocks_h;
     for (int i = 0; i < cur_res.nprims; i++) {
         const PopupDrawPrim* pr = &cur_res.prims[i];
         as_rgb pc = resolve_color(t, pr->col, t->accent);
-        as_cairo_set_rgb(cr, pc);
         if (pr->kind == 'r') {
+            as_cairo_set_rgb(cr, pc);
             cairo_rectangle(cr, gx + pr->a, gy + pr->b, pr->c, pr->d);
             if (pr->fill) {
                 cairo_fill(cr);
@@ -642,10 +1120,15 @@ popup_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
                 cairo_stroke(cr);
             }
         } else if (pr->kind == 'l') {
+            as_cairo_set_rgb(cr, pc);
             cairo_set_line_width(cr, pr->lw > 0.1f ? pr->lw : 1.0);
             cairo_move_to(cr, gx + pr->a, gy + pr->b);
             cairo_line_to(cr, gx + pr->c, gy + pr->d);
             cairo_stroke(cr);
+        } else if (pr->kind == 't') {
+            double sz = resolve_font_size(t, pr->size);
+            as_draw_text_anchored(cr, lo, t->font_mono, sz, pr->fill, pc,
+                                  gx + pr->a, gy + pr->b, pr->anchor, pr->text);
         }
     }
 
@@ -683,16 +1166,7 @@ popup_on_render(AshellCtx* ctx, cairo_t* cr, PangoLayout* lo,
         }
     }
 
-    if (content_h > h && h > 16) {
-        int track_h = h - 8;
-        int thumb_h = (track_h * h) / content_h;
-        if (thumb_h < 20)
-            thumb_h = 20;
-        int thumb_y = oy + 4 + (int) (((double) scroll_y / (double) max_scroll) * (track_h - thumb_h));
-        as_cairo_set_rgb(cr, t->accent);
-        cairo_rectangle(cr, ox + w - 4, thumb_y, 2, thumb_h);
-        cairo_fill(cr);
-    }
+    as_draw_scrollbar(cr, t, ox + w - 4, oy, h, content_h, scroll_y);
 }
 
 static void

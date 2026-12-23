@@ -1,6 +1,6 @@
 # dwm-modern unified build configuration
 
-VERSION      = 0.1.0
+VERSION      = 0.2.0
 DWM_VERSION  = 6.8-modern
 ST_VERSION   = 0.9.3-modern
 
