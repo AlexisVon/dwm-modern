@@ -69,7 +69,7 @@ All binaries are built into `build/bin/`: `dwm-modern`, `dwm-core`, `dwm-ctl`, `
 
 ## Optional Recommended Tools
 
-- **File manager**: `yazi` (TUI) or `pcmanfm` / `thunar` (GUI)
+- **File manager**: [dwm-modern-fm](https://github.com/AlexisVon/dwm-modern-fm) (official zero-config C11 TUI), or `pcmanfm` / `thunar` (GUI)
 - **System monitor**: `btop`
 - **Input method**: `fcitx5` + `fcitx5-chinese-addons` (automatically managed headlessly when `ime.builtin = true`)
 - **Cursor theme**: any Xcursor theme under `/usr/share/icons/` (e.g. `Adwaita`, `Bibata-Modern-Classic`)

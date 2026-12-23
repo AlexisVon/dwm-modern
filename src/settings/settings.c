@@ -128,7 +128,7 @@ static const SettingItem setting_items[] = {
     {GRP_LOCK, "Default Terminal", "app.terminal", CtrlCycle, {"dwm-st", "alacritty", "kitty"}, 3, 0, 0, 0, 0, 0, 0},
     {GRP_LOCK, "Terminal Scrollback", "st.scrollback_lines", CtrlStepInt, {0}, 0, 500, 20000, 500, 0, 0, 0},
     {GRP_LOCK, "Default Browser", "app.browser", CtrlCycle, {"firefox", "chromium"}, 2, 0, 0, 0, 0, 0, 0},
-    {GRP_LOCK, "Default Files", "app.files", CtrlCycle, {"pcmanfm", "thunar"}, 2, 0, 0, 0, 0, 0, 0},
+    {GRP_LOCK, "Default Files", "app.files", CtrlCycle, {"dwm-modern-fm", "pcmanfm", "thunar"}, 3, 0, 0, 0, 0, 0, 0},
 
     /* Attached Services (supervised by dwm-core) */
     {GRP_SERVICES, "Attached Services", "svc.attached.count", CtrlStepInt, {0}, 0, 0, 16, 1, 0, 0, 0},

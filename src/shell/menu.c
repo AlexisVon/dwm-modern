@@ -10,6 +10,7 @@
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -167,6 +168,14 @@ spawn_detached(const char* cmd) {
     if (pid == 0) {
         shell_reset_child_signals();
         setsid();
+        int dn = open("/dev/null", O_RDWR);
+        if (dn >= 0) {
+            dup2(dn, STDIN_FILENO);
+            dup2(dn, STDOUT_FILENO);
+            dup2(dn, STDERR_FILENO);
+            if (dn > 2)
+                close(dn);
+        }
         execl("/bin/sh", "sh", "-c", cmd, (char*) NULL);
         _exit(127);
     }

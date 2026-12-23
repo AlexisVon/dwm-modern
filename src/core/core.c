@@ -11,6 +11,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdint.h>
@@ -627,8 +628,17 @@ spawn_exec(const char* const argv[], int set_pdeathsig, int new_session) {
             if (getppid() != ppid)
                 _exit(0);
         }
-        if (new_session)
+        if (new_session) {
             setsid();
+            int dn = open("/dev/null", O_RDWR);
+            if (dn >= 0) {
+                dup2(dn, STDIN_FILENO);
+                dup2(dn, STDOUT_FILENO);
+                dup2(dn, STDERR_FILENO);
+                if (dn > 2)
+                    close(dn);
+            }
+        }
         if (dpy)
             close(ConnectionNumber(dpy));
         if (listen_fd >= 0)
