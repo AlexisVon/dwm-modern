@@ -102,6 +102,7 @@ static const SettingItem setting_items[] = {
     {GRP_BAR, "Bar Island Style", "bar.island_style", CtrlCycle, {"false", "true"}, 2, 0, 0, 0, 0, 0, 0},
     {GRP_BAR, "Bar Sparkline", "bar.sparkline", CtrlCycle, {"false", "true"}, 2, 0, 0, 0, 0, 0, 0},
     {GRP_BAR, "Window Tab Policy", "bar.tab_policy", CtrlCycle, {"auto_mf", "always", "title_only"}, 3, 0, 0, 0, 0, 0, 0},
+    {GRP_BAR, "Window Tab Width (px)", "bar.tab_width", CtrlStepInt, {0}, 0, 80, 360, 10, 0, 0, 0},
     {GRP_BAR, "Calendar Week Start", "calendar.week_start", CtrlCycle, {"monday", "sunday"}, 2, 0, 0, 0, 0, 0, 0},
     {GRP_BAR, "Max Notifications", "notify.max", CtrlStepInt, {0}, 0, 1, 8, 1, 0, 0, 0},
     {GRP_BAR, "Notify Timeout ms", "notify.timeout_ms", CtrlStepInt, {0}, 0, 2000, 15000, 1000, 0, 0, 0},

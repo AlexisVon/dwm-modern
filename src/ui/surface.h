@@ -29,6 +29,7 @@ void as_cairo_set_rgb(cairo_t* cr, as_rgb c);
 void as_draw_round_rect(cairo_t* cr, double x, double y, double w, double h, double r);
 void as_fill_round_rect(cairo_t* cr, double x, double y, double w, double h, double r,
                         as_rgb fill, as_rgb stroke, double stroke_w);
+double as_inner_eff_radius(double w, double h, double r, as_inner_shape shape);
 void as_draw_inner_shape(cairo_t* cr, double x, double y, double w, double h, double r,
                          as_inner_shape shape);
 void as_fill_inner_shape(cairo_t* cr, double x, double y, double w, double h, double r,

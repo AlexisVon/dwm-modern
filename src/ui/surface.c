@@ -107,13 +107,19 @@ void as_fill_round_rect(cairo_t* cr, double x, double y, double w, double h, dou
     }
 }
 
+double as_inner_eff_radius(double w, double h, double r, as_inner_shape shape) {
+    if (shape == AS_INNER_RECT || r <= 0.0 || w <= 0.0 || h <= 0.0)
+        return 0.0;
+    double min_dim = (w < h ? w : h);
+    double max_r = (shape == AS_INNER_CHAMFER) ? (min_dim * 0.25) : (min_dim * 0.40);
+    return r > max_r ? max_r : r;
+}
+
 void as_draw_inner_shape(cairo_t* cr, double x, double y, double w, double h, double r,
                          as_inner_shape shape) {
     if (w <= 0.0 || h <= 0.0)
         return;
-    double max_r = (w < h ? w : h) * 0.5;
-    if (r < 0.0) r = 0.0;
-    if (r > max_r) r = max_r;
+    r = as_inner_eff_radius(w, h, r, shape);
 
     if (shape == AS_INNER_RECT || r < 0.5) {
         cairo_rectangle(cr, x, y, w, h);
